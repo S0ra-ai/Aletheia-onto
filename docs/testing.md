@@ -8,7 +8,7 @@ Back to [English README](../README.md) · [中文 README](../README.zh-CN.md)
 .venv/bin/python -m pytest
 ```
 
-**1962 tests**, all passing. A case that needs something this machine does not have skips
+**2389 tests**, all passing. A case that needs something this machine does not have skips
 rather than fails: the MySQL and PostgreSQL cases without their driver or a reachable server,
 the frontend ones without a build. That is **nine** skips on a developer machine with neither
 database driver and **three** in CI, which installs both drivers and runs both databases as
@@ -44,7 +44,7 @@ unreachable from the tenant, IRI namespace stability, forged signature rejection
 
 | File | Count | Covers |
 |---|--:|---|
-| `test_documentation_links.py` | 205 | Documentation links resolve, and the entry points a newcomer needs exist |
+| `test_documentation_links.py` | 217 | Documentation links resolve, and the entry points a newcomer needs exist |
 | `test_error_codes.py` | 14 | Refusal codes: the registry quotes sentences the platform says, and the console can name every one of them |
 | `test_query_limit_clamping.py` | 8 | A caller-supplied `limit` cannot widen a response past the cap (SQLite reads `LIMIT -1` as "no limit") |
 | `test_list_pagination.py` | 21 | Every list that grows with the customer's data takes a page; not passing a limit still returns everything |
@@ -74,6 +74,14 @@ unreachable from the tenant, IRI namespace stability, forged signature rejection
 | `test_answer_regression.py` | 28 | The question-answering regression set. ROADMAP stage G. |
 | `test_api_authentication.py` | 57 | End-to-end authentication and authorization tests |
 | `test_inert_fields_activated.py` | 29 | Three fields that were stored but never evaluated |
+| `test_glossary.py` | 9 | Business glossary: alias-aware question routing, honest preview, canonical-name protection, case-insensitive uniqueness, disabled terms, audited CRUD, source scoping and write authorization |
+| `test_value_types.py` | 17 | Semantic value types: enum/pattern/range/length validation, attribute compatibility, publication freeze, derivation and bundle round-trips, enum-to-TypeScript unions, audited API writes |
+| `test_metric_definitions.py` | 18 | Metric definitions: measure/dimension/filter validation, certification lifecycle, publication and derivation behaviour, bundle round-trips, TypeScript metric contract, audited HTTP writes |
+| `test_operation_types.py` | 12 | Business operation declarations: validation, draft-only edits, audit, derivation and bundle round-trips; unified rule/axiom constraint catalog; HTTP flow |
+| `test_analytics.py` | 9 | Grounded analytics: governed metric plans, inference refusal, parameterised filters, row-level permission SQL, bookmark ownership, HTTP plan/query/save/run/delete |
+| `test_mcp_server.py` | 8 | MCP stdio server: initialize/tools discovery, agent modelling and metric audit, explicit bulk-review scope, operation-binding/preflight tools, publish confirmation guard, clean protocol framing |
+| `test_operation_execution.py` | 5 | Operation execution bindings: exact `object.operation` matching, code-only candidates, sandboxed preflight, instance-backed values, unreadable-instance gaps |
+| `test_project_vocabulary.py` | 1 | Project vocabulary guard: two organisation-specific names are absent from every text file |
 | `test_document_knowledge.py` | 27 | Document knowledge layer: citations anchored to the ontology |
 | `test_domain_neutrality.py` | 25 | Domain neutrality tests |
 | `test_standard_vocabulary.py` | 24 | OWL/RDFS/SHACL export: the same ontology in vocabulary other tools can act on |
@@ -83,21 +91,25 @@ unreachable from the tenant, IRI namespace stability, forged signature rejection
 | `test_relation_expressiveness.py` | 22 | Relation semantics: cardinality, strength and many-to-many |
 | `test_api_versioning.py` | 23 | The `/v1` prefix: every route served twice, with identical protection |
 | `test_custom_model_endpoints.py` | 28 | Custom model endpoint compatibility |
+| `test_custom_roles.py` | 8 | Custom roles: capability subsets, assignment and reassignment, live grant changes, metadata edits, usage-blocked deletion with policy cascade, custom SSO mappings, legacy fallback, built-in immutability and administrator self-lockout guards |
 | `test_error_messages.py` | 21 | What a user reads when something fails |
 | `test_backup.py` | 14 | Safe SQLite backup inventory, atomic restore, the snapshot taken before it, and the audit rows both leave |
-| `test_bilingual_documents.py` | 23 | Both language editions of a page describe the same platform: the same code blocks, the same commands, the same modules |
+| `test_bilingual_documents.py` | 25 | Both language editions of a page describe the same platform: the same code blocks, the same commands, the same modules |
 | `test_axioms.py` | 20 | Axioms: the fifth component of an ontology, and the release gate that uses it |
 | `test_scaffold.py` | 21 | Project scaffolding: generated code must actually run |
 | `test_audit_reports.py` | 18 | Audit reports: the questions an auditor arrives with, not "what happened recently" |
 | `test_rule_engine_safety.py` | 36 | Rule engine safety, release gates, and the window between reading the preconditions and writing the publication |
 | `test_codegen.py` | 16 | Code generation from a published ontology |
+| `test_codegen_delivery.py` | 15 | Authenticated published-only TypeScript download, read-only source independence, collision and escaping refusals, strict compilation, and a compiled SDK exercised against real ASGI assessments, explanations and timelines |
+| `test_ontology_bundle.py` | 30 | Complete full-model round trip (extensions, workflows, knowledge, scoped permissions), v1 compatibility, id remapping, pending mappings, atomic failures, authenticated HTTP and bilingual CLI |
+| `test_api_keys.py` | 27 | Service credentials and account administration: one-time secrets, digest-only storage, expiry/revocation, password reset, account deletion with session purge, self-disable/self-delete refusals, admin-only API/UI/CLI and authenticated `/v1`/`/api` access |
 | `test_tenant_quotas.py` | 16 | Tenant quotas: ROADMAP stage B's last open item |
 | `test_quota_enforcement.py` | 9 | A declared quota binds to the rows the platform actually writes |
 | `test_packaging.py` | 16 | Packaging: the project is installable, and the install is usable |
 | `test_workbench_and_graph.py` | 15 | Workbench aggregation and knowledge graph projection |
 | `test_value_domain_mapping.py` | 13 | Value domain mapping: legacy codes to semantic states |
 | `test_frontend_test_hygiene.py` | 1 | A test file mocks a module once: two factories for one path is undefined, and it made the same commit pass one CI run and fail the next |
-| `test_frontend_type_agreement.py` | 97 | The frontend's hand-written types must agree with the API they mirror, on both sides |
+| `test_frontend_type_agreement.py` | 135 | The frontend's hand-written types must agree with the API they mirror, on both sides |
 | `test_frontend_serving.py` | 4 | Same-origin production admin shell and API transport prefix |
 | `test_metrics.py` | 5 | Prometheus-compatible runtime metrics and safe re-initialisation |
 | `test_migrations.py` | 12 | Versioned migrations: the schema changes `SchemaBundle` cannot express |
@@ -105,7 +117,7 @@ unreachable from the tenant, IRI namespace stability, forged signature rejection
 | `test_data_source_knowledge_base.py` | 13 | The data source's own knowledge base: browsing its rows, answering with its rules, and the shape of the answer |
 | `test_platform_database_dialects.py` | 11 | Platform database durability and dialect tests |
 | `test_credential_protection.py` | 14 | Credential exposure, and `env:`/`file:` references that keep a secret out of the database |
-| `test_derive_completeness.py` | 7 | `derive` must carry forward everything that decides a verdict |
+| `test_derive_completeness.py` | 46 | Versioned declarations, overrides, mapping ID/evidence preservation, scoped access, knowledge, history isolation, rollback, version labels and authenticated HTTP derivation |
 | `test_platform_db_consistency.py` | 7 | `--platform-db` must mean the same database in every command, including `serve` |
 | `test_ui_smoke_guards.py` | 18 | The render check's own guards, exercised without a browser |
 | `test_frontend_enum_rendering.py` | 2 | No table column prints an enum value itself; it goes through the label maps |
@@ -117,6 +129,10 @@ unreachable from the tenant, IRI namespace stability, forged signature rejection
 | `test_documented_claims.py` | 19 | Documented numbers match the code they describe |
 | `test_module_boundaries.py` | 6 | Module boundaries: no import cycles, and no reaching into private names |
 | `test_object_service.py` | 14 | Generic business-object browsing over HTTP and in the service, metadata, pagination cost, row-level permission filtering |
+| `test_model_editor.py` | 19 | Draft model CRUD, source bindings, rule aliases, mapping review, same-name pending mapping creation, dependency checks, rollback and authenticated actors |
+| `test_model_freeze.py` | 84 | Frozen definition writes and regeneration, editable drafts, runtime operations, transaction locking, publication races, stale snapshots, HTTP refusals and authenticated workflow/axiom audits |
+| `test_model_comparison.py` | 38 | Business-identity version comparison, declaration and review scopes, complete derived models, duplicate mappings, paging, consistent reads, offline sources and administrator-only policy disclosure |
+| `test_mapping_review_selection.py` | 36 | Selected mapping review, evidence and audit scope, bounded strict IDs, atomic missing/foreign/stale refusal, SQLite contention and rollback, paging, authenticated HTTP and review capability |
 
 ## Static checks and frontend build
 
@@ -131,14 +147,21 @@ cd frontend && npm run build
 
 None of the above catches a column whose `dataIndex` does not match the field name the
 endpoint returns. antd draws nothing for a missing key, the linter sees a valid string, and
-mypy sees a valid `string`. The frontend has a test runner now (`npm test`), but it runs in
-`node` with no DOM, so **there is still no component test** that renders a table and asserts a
-cell has text -- and adding one would mean jsdom and a rendering library, which is a different
-decision from adding a runner.
+mypy sees a valid `string`. The frontend's `npm test` uses Vitest; its component tests use
+jsdom and Testing Library to render tables and inspect cell contents.
+`DeriveVersion.test.tsx` also covers publish capability, draft creation, comparison navigation,
+retained input on failure, repeated-submission protection and the draft editing route.
+`MappingList.test.tsx` covers evidence, notes, single/selected/all-pending scopes,
+status and ontology URLs, paging, permission and freeze controls, conflict recovery,
+late reads, repeated submissions and the shortcut from a version comparison.
+`CodegenDownload.test.tsx` covers published-only visibility, the auth boundary,
+SDK instructions, retained refusal, repeated-submission protection and English text.
+`OntologyBundleImport.test.tsx` covers local format validation, unique and ambiguous source
+matches, payload construction, retained state after refusal and the English explanation.
 
 Three columns of the governance audit table and four of the model-invocation table were blank
 in every row for exactly this reason, and only a browser showed it. What covers the class now
-is a browser and a check on the API: the render sweep below reads the drawn rows, and
+is component rendering, a browser and a check on the API: both rendering checks read the drawn rows, and
 `test_frontend_type_agreement.py` holds each screen's fields to what its endpoint sends.
 
 `scripts/ui_smoke.py` drives the running application headlessly and reports every column that
@@ -148,7 +171,7 @@ the change.
 
 It runs in CI as its own job, where a browser is the subject rather than an incidental
 dependency — a job that cannot start one genuinely cannot do its work. The job builds the
-frontend, loads a demo instance, and sweeps 43 routes: every screen that charts a table, every
+frontend, loads a demo instance, and sweeps 52 routes: every screen that charts a table, every
 tab that puts one behind it, the login page, and the detail pages for the first ontology and
 data source, whose ids are read from the instance rather than written down.
 
@@ -247,7 +270,7 @@ survives them. What is left is the interface's own words.
 
 The first run put the size of the problem at three things: the sidebar's hardcoded brand, the
 static `<title>` in `index.html`, and sentences the *server* composes — the audit report, the
-release gate's wording, the reasoning chain, the consistency advice. Twenty of the 43 routes
+release gate's wording, the reasoning chain, the consistency advice. Twenty of the 43 routes that existed at the time
 were already clean, and the rest has since been given codes the console translates.
 
 The server's sentences were listed in `KNOWN_BACKEND_PROSE` one by one with a reason while that work
@@ -267,7 +290,7 @@ which holds the two languages to the same placeholders and the same keys.
 
 ## Scale
 
-92 backend modules, roughly 39,400 lines, 156 API endpoints, 45 platform tables, React +
+109 backend modules, roughly 50,872 lines, 209 API endpoints, 52 platform tables, React +
 antd frontend.
 
 CI also has a `scaffold` job that walks the path a *new* deployment takes --

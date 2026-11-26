@@ -4,6 +4,36 @@ English · [简体中文](#文档)
 
 Start with the [README](../README.md). This tree holds the depth the entry point links to.
 
+<div align="center">
+
+![Aletheia architecture](images/architecture-en.svg)
+
+</div>
+
+## Choose a reading path
+
+| I am… | Read in this order |
+|---|---|
+| Evaluating the project | [Screenshots](screenshots.md) → [Quick start](quickstart.md) → [Capabilities](capabilities.md) → [Limitations](limitations.md) |
+| Designing an integration | [Architecture](architecture.md) → [Core concepts](concepts.md) → [MCP](mcp.md) / [Analytics](analytics.md) → [Extension guide](extending.md) |
+| Operating it | [Deployment](deployment.md) → [Production checklist](production-checklist.md) → [Operations](operations.md) → [Roles](roles.md) |
+| Contributing | [CONTRIBUTING](../CONTRIBUTING.md) (Chinese) → [Testing](testing.md) → [Design decisions](design-decisions.md) → [ADRs](adr/) |
+
+> **Documentation status:** 20 bilingual screenshots, 209 HTTP endpoints, 36 MCP tools,
+> 2,389 tests. Countable claims are asserted by tests; see [Testing](testing.md).
+
+## Repository map
+
+| Path | Contents |
+|---|---|
+| `backend/ontology_platform/` | Semantic kernel, rules, governance, HTTP, MCP, analytics |
+| `frontend/` | React console: modelling, review, objects, analytics |
+| `tests/` | 2,389 tests across the kernel and delivery surfaces |
+| `docs/` | Quick start, architecture, capabilities, MCP, analytics, ADRs |
+| `examples/` | Synthetic contract and equipment systems |
+| `scripts/` | Screenshots, UI smoke, seed data, test-count sync |
+| `deploy/` | Container and self-hosted deployment assets |
+
 | Page | Contents |
 |---|---|
 | [Quick start](quickstart.md) | Install, onboard a system, export standard vocabulary |
@@ -18,10 +48,12 @@ Start with the [README](../README.md). This tree holds the depth the entry point
 | [Production checklist](production-checklist.md) | Infrastructure, secrets, and the defaults that are safe only before go-live |
 | [Roles and capabilities](roles.md) | Six capabilities across six roles |
 | [Extension guide](extending.md) | Data sources, rule functions, retrieval backends, writeback |
+| [MCP modelling](mcp.md) | stdio tools for an agent to scan, draft, adjust, review and deliver |
+| [Grounded analytics](analytics.md) | Questions to permission-aware SQL, results, charts and saved views |
 | [Model endpoints](model-endpoints.md) | Azure OpenAI, vLLM, gateways |
 | [Operations](operations.md) | Monitoring, logs, backup and restore, upgrading |
 | [Tests](testing.md) | Distribution, static checks, why assertions are shaped that way |
-| [Screenshots](screenshots.md) | 15 screens, each captioned with what it proves |
+| [Screenshots](screenshots.md) | 20 screens, each captioned with what it proves |
 | [ADRs](adr/) | Architecture decisions, including rejected alternatives — **written in Chinese** |
 | [Architecture debt](architecture-debt.md) | Remaining technical debt, located — **written in Chinese** |
 
@@ -56,6 +88,36 @@ is itself worth being able to see. **They are written in Chinese.**
 
 先读 [README](../README.zh-CN.md)。这里放的是入口页链接过去的深度内容。
 
+<div align="center">
+
+![Aletheia 架构](images/architecture-zh.svg)
+
+</div>
+
+## 按角色选择阅读顺序
+
+| 我是…… | 建议顺序 |
+|---|---|
+| 评估这个项目 | [界面与产出](screenshots.zh-CN.md) → [快速开始](quickstart.zh-CN.md) → [能力矩阵](capabilities.zh-CN.md) → [当前限制](limitations.zh-CN.md) |
+| 设计集成 | [架构](architecture.zh-CN.md) → [核心概念](concepts.zh-CN.md) → [MCP](mcp.zh-CN.md)／[智能问数](analytics.zh-CN.md) → [扩展指南](extending.zh-CN.md) |
+| 部署与运维 | [私有化部署](deployment.zh-CN.md) → [生产检查清单](production-checklist.zh-CN.md) → [运维](operations.zh-CN.md) → [角色与能力](roles.zh-CN.md) |
+| 参与贡献 | [CONTRIBUTING](../CONTRIBUTING.md) → [测试](testing.zh-CN.md) → [设计决策](design-decisions.zh-CN.md) → [ADR](adr/) |
+
+> **文档状态：** 20 张中英双语截图、209 个 HTTP 端点、36 个 MCP 工具、2,389 个测试。
+> 可数的声明由测试守着，见[测试](testing.zh-CN.md)。
+
+## 仓库地图
+
+| 路径 | 内容 |
+|---|---|
+| `backend/ontology_platform/` | 语义内核、规则、治理、HTTP、MCP、智能问数 |
+| `frontend/` | React 控制台：建模、审核、对象、问数 |
+| `tests/` | 2,389 个测试，覆盖内核与交付面 |
+| `docs/` | 快速开始、架构、能力、MCP、智能问数、ADR |
+| `examples/` | 合同与设备运维合成样例 |
+| `scripts/` | 截图、浏览器扫描、种子数据、测试计数同步 |
+| `deploy/` | 容器与私有化部署资产 |
+
 | 页面 | 内容 |
 |---|---|
 | [快速开始](quickstart.zh-CN.md) | 安装、接入自己的系统、导出标准词汇 |
@@ -70,10 +132,12 @@ is itself worth being able to see. **They are written in Chinese.**
 | [生产环境检查清单](production-checklist.zh-CN.md) | 基础设施、密钥，以及只在上线前才安全的默认值 |
 | [角色与能力](roles.zh-CN.md) | 六个角色、六项能力，默认拒绝的策略表 |
 | [扩展指南](extending.zh-CN.md) | 数据源、规则函数、检索后端、写回执行器 |
+| [MCP 建模](mcp.zh-CN.md) | 智能体通过 stdio 工具扫描、建模、调整、审核与交付 |
+| [智能问数](analytics.zh-CN.md) | 问题到带权限的 SQL、结果、图表与收藏看板 |
 | [接入自定义模型服务](model-endpoints.zh-CN.md) | Azure OpenAI、vLLM、中转网关 |
 | [运维](operations.zh-CN.md) | 监控、日志、备份恢复、升级 |
 | [测试](testing.zh-CN.md) | 分布、静态检查，以及为什么这样断言 |
-| [界面与产出](screenshots.zh-CN.md) | 15 张截图，每张说明它证明了什么 |
+| [界面与产出](screenshots.zh-CN.md) | 20 张截图，每张说明它证明了什么 |
 | [ADR](adr/) | 架构决策记录，含被否决方案 |
 | [架构债](architecture-debt.md) | 前置技术债逐项定位 |
 

@@ -10,7 +10,93 @@ Back to [English README](../README.md) · [中文 README](../README.zh-CN.md)
 interface can look functional while silently ignoring stored logic. In particular,
 `guard_expression`, `filter_expression`, `depends_on` and the ontology dimension of
 permission policy are live and fail closed. Derived versions now carry the workflow and
-rule-evaluation metadata needed to reproduce a verdict.
+rule-evaluation metadata, including explicit overrides. They also retain aggregates, axioms,
+event types, cross-source links, ontology-specific permission policies and anchored knowledge.
+Knowledge review status and provenance are inherited; mappings require review again.
+Instance state, event history, temporal observations, decisions and conversations remain with
+their original version. Source bindings still read live data: derivation is not a data snapshot.
+`tests/test_derive_completeness.py` checks verdicts, permissions, knowledge retrieval and rollback,
+as well as reviewing, publishing and deriving the resulting version again.
+
+The console can derive a draft directly from a published detail page with publish
+capability, then open a comparison against its source. Mappings still require review;
+derivation does not publish the version or migrate instance history. Version labels are
+trimmed and contain 1 to 50 characters. They need not increase or follow semantic versioning.
+
+The mapping page can review individual or selected pending rows with evidence and notes.
+Selections are limited to the current page; the API accepts 1–200 unique IDs and rejects
+the whole selection if any row is missing, belongs to another ontology or is already
+reviewed. Refresh clears the selection and open form. Omitting `mappingIds` preserves
+the whole-ontology pending operation, whose confirmation includes other pages and filters.
+Review capability and an editable version are required.
+
+TypeScript generation projects the published model but does not generate server routes,
+OpenAPI schemas or a full client for every endpoint. It wraps assessment, explanation and
+timeline because those response shapes are pinned from the raw API; other calls remain the
+caller's code. The SDK consumes live source data and is not an offline data bundle. Generation
+reads the complete declaration in one database snapshot and is bounded by model size rather
+than by source row count. It does not install dependencies or compile on the server; the
+downloaded file is compiled in the test suite. A field or generated type name that would
+collide is refused rather than renamed silently.
+
+Portable model bundles carry the declaration model, extensions, workflows, anchored
+knowledge and ontology-specific permission policies, but never runtime history or source
+rows. Source bindings are resolved by scanned table and column names, not by database ids,
+so target names must match. Permission roles must already exist in the target installation.
+Bundles are structurally validated but not signed; authenticity depends on the transfer
+channel. Import never publishes and never preserves mapping approvals: every mapping returns
+to pending. Version 1 `core-model` bundles remain importable but contain only the original
+core sections.
+
+Service API keys inherit any platform role, including a custom one; they cannot define a
+separate object-level scope or a capability subset narrower than that role. There is no IP allowlist, automatic
+rotation or approval workflow for creation. Expiry is mandatory at issuance (up to ten
+years), revocation is immediate, and only a SHA-256 digest plus a display prefix is stored.
+The secret is shown once and cannot be recovered. API keys cannot perform password changes
+or session logout.
+
+Custom roles compose the six route capabilities and are assignable to users, API keys and
+SSO groups. Built-in roles are immutable through the HTTP API; a custom role's code and
+system flag are fixed after creation, while its name, description and capability grants can
+be replaced together with an audited `PUT`. Capability changes affect existing sessions and
+keys on their next request. A custom role can be deleted only when no user, active API key or
+SSO mapping references it; its object and tool policies are removed with it.
+An administrator cannot disable their own account, reassign their own account to a role
+without `platform:admin`, or remove administration from the role they are currently using;
+all three refusals are enforced by the server.
+An account can be deleted permanently; its sessions are removed with it, while audit and
+business history keep the username as evidence. Deletion is session-only and refuses the
+currently signed-in account. Disable remains the reversible option for people who may return.
+There are no per-user overrides, deny rules, or roles that combine route capabilities with a
+different object-level policy set: object policies remain attached to the role code.
+
+Business glossary terms are operational vocabulary keyed by source and object code. They are
+not part of a version snapshot, a comparison or a portable bundle, and changing one never
+blocks or requires publication. A term may be shared by several objects; matching prefers a
+longer term and then its weight, and the preview reports the winner rather than hiding an
+ambiguity. Attribute and relation aliases are not yet exposed, so routing only resolves whole
+objects today.
+
+Value types are versioned declarations, not runtime validators for source rows. They make the
+model consistent and give generation one authoritative definition, but this platform reads
+source systems rather than owning their writes, so an upstream table can still contain a value
+outside a declared enum or range. Validation happens at declaration time (pattern compiles,
+bounds are ordered, base type matches the attribute) and when a bundle is imported. A bundle
+from an older version without value types remains importable; attributes then carry no value
+type.
+
+Published and retired model declarations are frozen across the authoring services, including
+regeneration, rule status, knowledge review, axioms and workflow definitions. A shared transaction
+guard prevents a write checked on a draft from landing after publication. Access policies remain
+operational configuration, and runtime instance transitions and event records remain writable.
+The administrative controls reflect those restrictions; a changed definition belongs in a
+derived version. See `tests/test_model_freeze.py`.
+
+Version comparison reads declarations in one consistent database snapshot and pages its
+results, but computes the comparison in memory. Its cost grows with the complete model,
+including knowledge content. It is a structural comparison, not a proof that two expressions
+are logically equivalent. It does not persist an immutable release artifact or compare
+source-instance values; current access-policy changes are visible only to administrators.
 
 - **List endpoints are paginated where the row count is a function of the customer's data, and
   deliberately not where it is not.** Six take a page and return a `pagination` block:
@@ -27,7 +113,7 @@ rule-evaluation metadata needed to reproduce a verdict.
   than by the customer's schema: `/permissions/roles`, `/permissions/policies`, `/tools`,
   `/tenants`, `/industry-blueprints`, the quota resources, and the static catalogs
   (`/units`, `/resolvers`, `/axiom-kinds`, `/source-types`, `/writeback-channels`). A pager on
-  six built-in roles is ceremony, and the honest thing is to say so rather than to add one.
+  a configuration table of roles is ceremony, and the honest thing is to say so rather than to add one.
   `/conversations/{id}`'s messages are the one judgement call left: they are bounded by how long
   a person keeps typing, and a session long enough to need a page is not one this console has.
 
@@ -139,7 +225,7 @@ By design, not bugs. These are the next phase's work.
 - `platform_db` signatures are **all widened to `PlatformDb`** (context, path or string).
   The former `Path | str` annotation rejected contexts in type checkers even though
   runtime accepted it ([ADR-0010](adr/0010-platform-context-replaces-global-singleton.md)).
-- The HTTP layer has 156 endpoints, all of them in `routers/`, grouped by concern: auth, data
+- The HTTP layer has 209 endpoints, all of them in `routers/`, grouped by concern: auth, data
   sources, knowledge, metamodel, model governance, semantic/agent/automation, tenancy,
   workflow/permission. Four more are declared on the app itself and are not in that count --
   `/`, `/admin`, `/admin/` and `/admin/{frontend_path:path}`, which is the single-page shell
@@ -191,9 +277,9 @@ By design, not bugs. These are the next phase's work.
   login and password rules, and the governance refusals a reader is most likely to meet -- publishing
   without confirmed mappings, editing a published ontology, an object with no source table.
 
-  What is left is measurable rather than vague: of the 101 single-sentence Chinese refusals the
-  backend raises, **91 are named**. That is the count of literal `raise` sites; the registry as a
-  whole holds **229 codes**, because the refusals built from an f-string -- the ones a reader meets
+  What is left is measurable rather than vague: of the 175 single-sentence Chinese refusals the
+  backend raises, **165 are named**. That is the count of literal `raise` sites; the registry as a
+  whole holds **352 codes**, because the refusals built from an f-string -- the ones a reader meets
   with a value inside them -- are named as well, and **10** remain. The extension-author batch is
   most of the difference: a framework's extension authors are users too, and the person writing an
   adapter, a resolver, a writeback executor or a dialect profile reads these sentences through

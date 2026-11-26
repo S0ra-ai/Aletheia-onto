@@ -18,7 +18,9 @@ flowchart TB
         ONTO["Ontology modelling<br/>objects / attributes / relations (cardinality + strength)"]
         RESOLVER["Instance resolvers<br/>single table / master-detail join / discriminated / custom SQL"]
         META2["Metamodel expressiveness<br/>type hierarchy / cross-object aggregates / derived attributes + units<br/>business events / attribute-level temporality / axioms"]
-        MAP["Semantic mappings<br/>table_to_object / column_to_attribute"]
+        MAP["Semantic mappings<br/>table_to_object / column_to_attribute / value_to_state"]
+        OP["Business operations<br/>declared inputs/outputs / precondition / review"]
+        CATALOG["Metrics / glossary / value types<br/>governed business vocabulary"]
         RULE["Rule engine<br/>AST-whitelisted sandbox / fail-closed"]
         XSRC["Cross-source resolution<br/>declared matching, never similarity"]
     end
@@ -35,7 +37,9 @@ flowchart TB
         NL["Natural-language Q&A<br/>intent routing / instance resolution / cited answers"]
         KB["Document knowledge<br/>clause splitting / anchoring / retrieval-time permission filter"]
         AGENT["Agents<br/>roles derived from onboarded domains"]
-        PRE["Operation preflight and writeback<br/>HTTP / direct SQL / stored procedures"]
+        PRE["Operation binding, preflight and writeback<br/>object.operation / HTTP / direct SQL / stored procedures"]
+        MCP["MCP modelling server<br/>36 audited tools over stdio JSON-RPC"]
+        ANALYTICS["Grounded analytics<br/>question → visible plan → parameterised SQL → chart"]
         EXPORT["Semantic asset export<br/>JSON-LD / Turtle / OWL / SHACL"]
         GEN["Code generation<br/>TypeScript types and client from the ontology"]
     end
@@ -52,11 +56,17 @@ flowchart TB
     ONTO --> META2 --> RULE
     ONTO --> MAP --> GOV
     ONTO --> XSRC --> RULE
+    ONTO --> OP --> GOV
+    ONTO --> CATALOG --> GOV
     RULE --> TRACE --> AUDIT
     GOV --> ONTO
     RULE --> NL
     KB --> NL --> AGENT
     RULE --> PRE
+    ONTO --> MCP
+    MAP --> MCP
+    ONTO --> ANALYTICS
+    CATALOG --> ANALYTICS
     ONTO --> EXPORT
     ONTO --> GEN
     AUTH -.->|cross-cutting| L4

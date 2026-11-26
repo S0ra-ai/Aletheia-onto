@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+message: "If you use Aletheia in research or a product, please cite this repository."
+title: "Aletheia: a verifiable semantic kernel for legacy business systems"
+abstract: >-
+  A governed ontology, fail-closed rule engine, decision trail, MCP modelling surface and
+  permission-aware analytics layer for business systems whose conclusions must be explainable.
+type: software
+version: 0.5.0
+license: Apache-2.0
+repository-code: "https://github.com/S0ra-ai/Aletheia-onto"
+url: "https://github.com/S0ra-ai/Aletheia-onto"
+authors:
+  - alias: S0ra-ai
+    name: S0ra-ai
+keywords:
+  - ontology
+  - semantic-layer
+  - business-rules
+  - decision-intelligence
+  - model-context-protocol
+  - explainable-ai
+  - knowledge-graph
+date-released: "2026-11-26"

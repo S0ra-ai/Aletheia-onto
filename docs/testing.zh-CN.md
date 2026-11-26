@@ -8,7 +8,7 @@
 .venv/bin/python -m pytest
 ```
 
-**1962 个测试**，全绿。需要某种本机没有的东西时，用例**跳过而不是失败**：
+**2389 个测试**，全绿。需要某种本机没有的东西时，用例**跳过而不是失败**：
 MySQL／PostgreSQL 相关用例在缺驱动或连不上服务时跳过，前端相关用例在没有构建产物时跳过。
 在没装这两个驱动的开发机上这是 **9 个**跳过，在 CI 上是 **3 个**——CI 两个驱动都装，
 并把两个数据库作为 service container 起起来。把数字写死在这里，描述的是读文档那台机器而不是测试套件，
@@ -38,7 +38,7 @@ CI 在 3.11／3.12／3.13 上各跑一遍完整测试——**声明支持而不�
 
 | 文件 | 数量 | 覆盖 |
 |---|--:|---|
-| `test_documentation_links.py` | 205 | 文档链接可解析，新人需要的入口都在 |
+| `test_documentation_links.py` | 217 | 文档链接可解析，新人需要的入口都在 |
 | `test_error_codes.py` | 14 | 拒绝码：注册表引用的都是平台真说过的句子，且每个码控制台都叫得出 |
 | `test_query_limit_clamping.py` | 8 | 调用方给的 `limit` 无法越过上限把整张表取走（SQLite 把 `LIMIT -1` 读作「不限制」） |
 | `test_list_pagination.py` | 21 | 每个随客户数据增长的列表都接受分页；不传 limit 仍然返回全部 |
@@ -68,6 +68,14 @@ CI 在 3.11／3.12／3.13 上各跑一遍完整测试——**声明支持而不�
 | `test_answer_regression.py` | 28 | 问答回归测试集。ROADMAP 阶段 G。 |
 | `test_api_authentication.py` | 57 | 端到端的认证与鉴权 |
 | `test_inert_fields_activated.py` | 29 | 三个存下来却从未被求值的字段 |
+| `test_glossary.py` | 9 | 术语词表：别名驱动问数路由、预览不伪装命中、规范名保护、大小写不敏感唯一、停用词、审计 CRUD、来源隔离与写权限 |
+| `test_value_types.py` | 17 | 语义值类型：枚举／正则／范围／长度校验、属性类型兼容、发布冻结、派生与模型包往返、枚举生成 TypeScript 联合类型、API 写审计 |
+| `test_metric_definitions.py` | 18 | 指标口径：度量／维度／过滤校验、认证生命周期、发布与派生行为、模型包往返、TypeScript 指标契约、API 写审计 |
+| `test_operation_types.py` | 12 | 业务操作类型：校验、仅草案可改、审计、派生与模型包往返；规则／公理统一约束视图；HTTP 流程 |
+| `test_analytics.py` | 9 | 智能问数：指标计划、推断拒绝、参数化过滤、行级权限 SQL、看板归属、HTTP 计划／查询／保存／运行／删除 |
+| `test_mcp_server.py` | 8 | MCP stdio 服务：初始化与工具发现、智能体建模与指标审计、批量审核范围确认、操作绑定与预检工具、发布确认门禁、协议帧洁净性 |
+| `test_operation_execution.py` | 5 | 操作执行绑定：`object.operation` 精确匹配、仅编码同名候选、沙箱预检、实例值回填、实例不可读时的缺口 |
+| `test_project_vocabulary.py` | 1 | 项目词汇守卫：全部文本文件中不得出现两个组织专属名称 |
 | `test_document_knowledge.py` | 27 | 文档知识层：引用锚定到本体 |
 | `test_domain_neutrality.py` | 25 | 领域中立性 |
 | `test_standard_vocabulary.py` | 24 | OWL/RDFS/SHACL 导出：同一份本体换成别的工具能用的词表 |
@@ -77,21 +85,25 @@ CI 在 3.11／3.12／3.13 上各跑一遍完整测试——**声明支持而不�
 | `test_relation_expressiveness.py` | 22 | 关系语义：基数、强度与多对多 |
 | `test_api_versioning.py` | 23 | `/v1` 前缀：每条路由服务两次，保护完全一致 |
 | `test_custom_model_endpoints.py` | 28 | 自建模型端点的兼容性 |
+| `test_custom_roles.py` | 8 | 自定义角色：能力子集、分配与改派、授权即时生效、元数据编辑、引用未清时拒绝删除且未使用时级联策略、自定义 SSO 映射、历史角色回落、内置角色不可改与管理员自锁保护 |
 | `test_error_messages.py` | 21 | 失败时用户读到什么：驱动与解释器原文不再直接示人 |
 | `test_backup.py` | 14 | SQLite 平台安全备份、原子恢复、恢复前留下的那份快照，以及二者各自的审计记录 |
-| `test_bilingual_documents.py` | 23 | 一页的两种语言版本说的是同一个平台：同样的代码块、同样的命令、同样的模块 |
+| `test_bilingual_documents.py` | 25 | 一页的两种语言版本说的是同一个平台：同样的代码块、同样的命令、同样的模块 |
 | `test_axioms.py` | 20 | 公理：本体的第五个组成部分，以及用到它的发布门禁 |
 | `test_scaffold.py` | 21 | 项目脚手架：生成的代码必须真能跑起来 |
 | `test_audit_reports.py` | 18 | 审计报表：审计员真正带来的问题，而不是「最近发生了什么」 |
 | `test_rule_engine_safety.py` | 36 | 规则引擎安全、发布门禁，以及「读前置条件」与「写入发布」之间的那个窗口 |
 | `test_codegen.py` | 16 | 从已发布本体生成代码 |
+| `test_codegen_delivery.py` | 15 | 仅已发布本体的认证 TypeScript 下载、不读取来源数据、命名冲突与文本转义拒绝、严格编译，以及编译客户端对真实 ASGI 研判／解释／时间线的执行 |
+| `test_ontology_bundle.py` | 30 | 完整模型往返（扩展、工作流、知识、本体权限）、v1 兼容、ID 重映射、映射待审、原子失败、认证 HTTP 与双语命令行 |
+| `test_api_keys.py` | 27 | 服务账号与账号管理：明文一次、仅存摘要、过期/吊销、重置口令、删除账号并清理会话、拒绝自禁用／自删除、管理员专属 API／界面／CLI 及 `/v1`／`/api` 认证 |
 | `test_tenant_quotas.py` | 16 | 租户配额。ROADMAP 阶段 B 的最后一项。 |
 | `test_quota_enforcement.py` | 9 | 声明的配额绑定到平台真正写入的那些行——七个资源、两个方向 |
 | `test_packaging.py` | 16 | 打包：项目可安装，装完可用 |
 | `test_workbench_and_graph.py` | 15 | 工作台聚合与知识图谱投影 |
 | `test_value_domain_mapping.py` | 13 | 值域映射：存量代码到语义状态 |
 | `test_frontend_test_hygiene.py` | 1 | 一个测试文件只 mock 一个模块一次：同一个路径两个工厂是未定义行为，它让同一份提交一次过、一次红 |
-| `test_frontend_type_agreement.py` | 97 | 前端手写的类型必须与它所映射的 API 一致，两侧都要 |
+| `test_frontend_type_agreement.py` | 135 | 前端手写的类型必须与它所映射的 API 一致，两侧都要 |
 | `test_frontend_serving.py` | 4 | 同源生产管理端与 API 传输前缀 |
 | `test_metrics.py` | 5 | Prometheus 兼容运行指标与安全重复初始化 |
 | `test_migrations.py` | 12 | 版本化迁移：`SchemaBundle` 表达不了的那些结构变更 |
@@ -99,7 +111,7 @@ CI 在 3.11／3.12／3.13 上各跑一遍完整测试——**声明支持而不�
 | `test_data_source_knowledge_base.py` | 13 | 数据源自己的知识库：浏览它的行、用它自己的规则作答，以及答案的形状 |
 | `test_platform_database_dialects.py` | 11 | 平台库的持久性与方言 |
 | `test_credential_protection.py` | 14 | 凭据不外泄，以及让密钥根本不落库的 `env:`／`file:` 引用 |
-| `test_derive_completeness.py` | 7 | `derive` 必须把决定结论的东西全都带上 |
+| `test_derive_completeness.py` | 46 | 版本声明、规则覆盖、映射 ID 与 JSON 证据、权限与知识、历史隔离、回滚、版本号校验和 HTTP 派生鉴权审计 |
 | `test_platform_db_consistency.py` | 7 | `--platform-db` 在每条命令里都必须指同一个库，包括 `serve` |
 | `test_ui_smoke_guards.py` | 18 | 渲染检查自己的那几个守卫，不开浏览器也能验证 |
 | `test_frontend_enum_rendering.py` | 2 | 表格列不许把枚举原样打印出来，必须走标签映射 |
@@ -111,6 +123,10 @@ CI 在 3.11／3.12／3.13 上各跑一遍完整测试——**声明支持而不�
 | `test_documented_claims.py` | 19 | 文档里写的数字与实际代码相符 |
 | `test_module_boundaries.py` | 6 | 模块边界：没有循环导入，也不伸手进私有名字 |
 | `test_object_service.py` | 14 | 通用业务对象浏览（HTTP 与服务层）、元数据、分页代价与行级权限过滤 |
+| `test_model_editor.py` | 19 | 草案模型增删改、来源绑定、规则别名、映射重审、同名待审映射创建、依赖拦截、事务回滚与认证主体 |
+| `test_model_freeze.py` | 84 | 冻结版本拒绝写入与重建、草案可编辑、运行时操作、事务锁、发布竞争、旧快照、HTTP 拒绝及工作流／公理认证审计 |
+| `test_model_comparison.py` | 38 | 业务身份版本比较、声明与审核分离、完整派生模型、重复映射、分页、一致性读取、数据源离线及管理员专属权限差异 |
+| `test_mapping_review_selection.py` | 36 | 所选映射审核、证据与范围审计、严格 ID 与数量边界、缺失／跨本体／过期选择原子拒绝、SQLite 竞争与回滚、分页、HTTP 认证与审核能力 |
 
 ## 静态检查与前端构建
 
@@ -123,14 +139,23 @@ cd frontend && npm run build
 
 ## 静态检查看不见的东西：一张表里整列为空
 
+`MappingList.test.tsx` 覆盖证据与意见、单条／所选／全部待审范围、本体与状态 URL、
+分页、权限与冻结、冲突恢复、迟到响应、重复提交，以及版本差异页的待审入口。
+
+`CodegenDownload.test.tsx` 覆盖仅已发布版本可见、认证边界、SDK 使用说明、
+失败保留、重复下载防护与英文界面。
+
+`OntologyBundleImport.test.tsx` 覆盖本地格式校验、同名来源自动绑定与歧义处理、
+提交载荷、服务端拒绝后保留状态，以及英文说明。
+
 以上都抓不到「列的 `dataIndex` 与接口返回的字段名不一致」。antd 对不存在的键什么都不画，
 linter 看到的是一个合法字符串，mypy 看到的是合法 `string`。
-**前端现在有测试运行器了**（`npm test`），但它跑在 `node` 里、没有 DOM，
-所以**仍然没有渲染组件的测试**——不存在「渲染了表格但没断言单元格有文字」的那一种。
-补上它意味着引入 jsdom 与渲染库，那是与「加一个运行器」不同的另一个决定。
+前端的 `npm test` 使用 Vitest；组件测试通过 jsdom 和 Testing Library
+实际渲染表格并检查单元格内容。`DeriveVersion.test.tsx` 还覆盖发布能力、
+派生创建、差异页跳转、失败后保留输入、重复提交保护及草案编辑路由。
 
 治理审计表的 3 列与模型调用表的 4 列就这样**每一行都是空白**，只有浏览器能看见。
-现在盯这一类的是两处：下面的渲染检查读**画出来的行**，
+现在组件测试与下面的浏览器渲染检查读取**画出来的行**，
 以及 `test_frontend_type_agreement.py` 把每个界面读的字段与该端点发的字段对齐。
 
 `scripts/ui_smoke.py` 以无头浏览器驱动运行中的应用，报告**每一行都为空**的列。
@@ -139,7 +164,7 @@ linter 看到的是一个合法字符串，mypy 看到的是合法 `string`。
 
 但它在 CI 里作为**独立 job** 运行：在那里浏览器是主角而不是附带依赖，
 起不来浏览器就是这份工作真的做不了。该 job 会构建前端、载入一份演示实例，
-并扫过 **43 条路由**——每一张画表格的页面、每个把表格藏在后面的标签页、登录页，
+并扫过 **52 条路由**——每一张画表格的页面、每个把表格藏在后面的标签页、登录页，
 以及首个本体与首个数据源详情页（id 从实例里读出来，不是写死的）。
 
 登录页扫的是 **`/admin/login`**，而缺陷正在这里。生产构建把 SPA 挂在 `/admin` 下，
@@ -222,7 +247,7 @@ python scripts/ui_smoke.py --base-url http://127.0.0.1:8000 --token "$TOKEN" --u
 
 第一次跑出来的结果是三件事：侧边栏写死的品牌名、`index.html` 里的静态 `<title>`，
 以及**服务端拼出来的句子**——审计报告、发布门禁的措辞、推理链、一致性建议。
-43 条路由里有 20 条本来就是干净的，剩下的如今都拿到了控制台能翻译的 code。
+当时的 43 条路由里有 20 条本来就是干净的，剩下的如今都拿到了控制台能翻译的 code。
 那些服务端句子此前在 `KNOWN_BACKEND_PROSE` 里逐条豁免、逐条写明理由；
 **这份清单现在是空的**，留着它是因为机制本身有价值：它能抓住**下一句**没带 code 就发出的服务端措辞。
 **一条什么都没匹配上的豁免仍然会让这次运行失败**——豁免会活过它的理由，而它接着掩盖的就是缺陷。
@@ -236,7 +261,7 @@ python scripts/ui_smoke.py --base-url http://127.0.0.1:8000 --token "$TOKEN" --u
 
 ## 规模
 
-92 个后端模块约 39400 行，156 个 API 端点，45 张平台表，前端 React + antd。
+109 个后端模块约 50872 行，209 个 API 端点，52 张平台表，前端 React + antd。
 
 CI 另有一个 `scaffold` job，走的是**新部署**那条路——`aletheia new`、安装、`init`、
 `connect`、`model`、`verify.py`——因为那条路上的三个缺陷都是**靠人工走一遍**发现的，

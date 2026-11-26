@@ -17,7 +17,9 @@ flowchart TB
         ONTO["本体建模<br/>对象 / 属性 / 关系（含基数与强弱）"]
         RESOLVER["实例解析器<br/>单表 / 主从 join / 判别列分区 / 自定义 SQL"]
         META2["元模型表达力<br/>类型层级 / 跨对象聚合 / 派生属性与单位<br/>业务事件 / 属性级时态 / 公理"]
-        MAP["语义映射<br/>table_to_object / column_to_attribute"]
+        MAP["语义映射<br/>table_to_object / column_to_attribute / value_to_state"]
+        OP["业务操作<br/>输入输出声明 / 前置条件 / 复核"]
+        CATALOG["指标 / 词表 / 值类型<br/>受治理的业务词汇"]
         RULE["规则引擎<br/>AST 白名单沙箱 / fail-closed"]
         XSRC["跨源实体消解<br/>声明式匹配，不做相似度"]
     end
@@ -34,7 +36,9 @@ flowchart TB
         NL["自然语言问答<br/>意图路由 / 实例识别 / 带引用的答案"]
         KB["文档知识层<br/>条款切分 / 锚定 / 检索期权限过滤"]
         AGENT["智能体<br/>角色由已接入领域派生"]
-        PRE["操作预检与写回<br/>HTTP / 直写库 / 存储过程"]
+        PRE["操作绑定、预检与写回<br/>object.operation / HTTP / 直写库 / 存储过程"]
+        MCP["MCP 建模服务<br/>stdio JSON-RPC · 36 个带审计工具"]
+        ANALYTICS["有依据的智能问数<br/>问题 → 可见计划 → 参数化 SQL → 图表"]
         EXPORT["语义资产导出<br/>JSON-LD / Turtle / OWL / SHACL"]
         GEN["代码生成<br/>由本体产出 TypeScript 类型与客户端"]
     end
@@ -51,11 +55,17 @@ flowchart TB
     ONTO --> META2 --> RULE
     ONTO --> MAP --> GOV
     ONTO --> XSRC --> RULE
+    ONTO --> OP --> GOV
+    ONTO --> CATALOG --> GOV
     RULE --> TRACE --> AUDIT
     GOV --> ONTO
     RULE --> NL
     KB --> NL --> AGENT
     RULE --> PRE
+    ONTO --> MCP
+    MAP --> MCP
+    ONTO --> ANALYTICS
+    CATALOG --> ANALYTICS
     ONTO --> EXPORT
     ONTO --> GEN
     AUTH -.->|贯穿| L4

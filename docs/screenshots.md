@@ -1,6 +1,6 @@
 # Screens and output
 
-> 15 screenshots, each captioned with what it proves rather than how it looks.
+> 20 screenshots, each captioned with what it proves rather than how it looks.
 
 Back to [English README](../README.md) · [中文 README](../README.zh-CN.md)
 
@@ -49,6 +49,15 @@ stops being possible.
 The role shown (「合同管理业务专家」, contract-management expert) is derived at runtime from the
 onboarded domain; no industry roles are built in.
 
+## Grounded analytics: question → plan → SQL → chart
+
+![Grounded analytics](images/en/20-grounded-analytics.png)
+
+One answer is split into parts a reader can check: the ontology and metric it grounded on,
+the confidence, the caller's row filter, the parameterised read-only SQL, the returned rows and
+the chart. When the question cannot be grounded, it asks for clarification instead of guessing a
+number. A saved view stores the question and query logic, then re-plans under current permissions.
+
 ## Data source onboarding and metadata scan
 
 ![Data source onboarding](images/en/02-data-source-onboarding.png)
@@ -62,6 +71,34 @@ redacted; this one is a local file, which has none to show.
 ## Domain ontology and business objects
 
 ![Ontology objects](images/en/03-ontology-objects.png)
+
+A draft generated from scanned metadata: business objects, attributes, relations and the
+confidence and review state of each semantic mapping.
+
+## Graph modelling workbench: objects, relations and edit panel
+
+![Graph modelling workbench](images/en/16-ontology-graph-workbench.png)
+
+The object graph is an editable view of the same declarations. Search and the modelling-gap filter
+expose isolated objects and missing source bindings; selecting a node edits its object, attributes
+and relations on the right without creating a second model store.
+
+## Object type detail: one object's complete contract
+
+![Object type detail](images/en/17-object-type-detail.png)
+
+The header states the source table, primary key and description. Nested tabs keep attributes,
+relations, operations, constraints, glossary and data mappings beside one object; the attribute
+table shows data type, value type, source column, required and derived state.
+
+## Object-level mapping health and identical-name auto-match
+
+![Object mapping health](images/en/18-object-mapping-health.png)
+
+Mapping health reports coverage, mapped and unmapped attributes, unused source columns and pending
+review rows, reusing the table-to-attribute connection view. Auto-match only handles identical
+names or an already bound column -- never a fuzzy guess -- and every created row remains `pending`
+until a human reviews it.
 
 ## Governance and the release gate
 
@@ -91,6 +128,16 @@ carries no rules. Edge kind is inferred from the key structure (composition /
 aggregation / association), junction tables collapse to many-to-many, and the view
 states that the quality of that classification is bounded by the quality of the
 schema it read.
+
+## Physical-table mapping connections
+
+![Mapping connections](images/en/19-mapping-connections.png)
+
+Physical tables and columns sit on the left, business objects and attributes on the right.
+Edges are filtered by source table, object and review status, with pending, confirmed and rejected
+states in distinct colours. Selecting an edge opens its evidence and review action; a table-level
+mapping with no source column is enriched from the bound attribute before drawing, so every edge
+lands on a real field instead of collapsing into one row.
 
 ## Document knowledge base
 

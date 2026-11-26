@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="720" viewBox="0 0 1200 720" role="img" aria-labelledby="title desc">
+  <title id="title">Aletheia 架构</title>
+  <desc id="desc">数据源进入可治理的语义内核，语义内核驱动规则沙箱、智能问数与所有交付界面；平台库保存版本、映射、审核、权限与审计记录。</desc>
+  <rect width="1200" height="720" rx="20" fill="#f8fafc"/>
+  <text x="48" y="52" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Noto Sans SC,sans-serif" font-size="26" font-weight="700" fill="#0f172a">Aletheia 架构</text>
+  <text x="48" y="78" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Noto Sans SC,sans-serif" font-size="14" fill="#64748b">一份可治理的语义模型，多种交付界面，每个结论都可追溯。</text>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#64748b"/></marker>
+    <style>
+      .box { stroke: #cbd5e1; stroke-width: 1.3; }
+      .label { font-family: -apple-system,BlinkMacSystemFont,Segoe UI,Noto Sans SC,sans-serif; font-size: 13px; fill: #334155; }
+      .small { font-family: -apple-system,BlinkMacSystemFont,Segoe UI,Noto Sans SC,sans-serif; font-size: 11px; fill: #64748b; }
+      .head { font-family: -apple-system,BlinkMacSystemFont,Segoe UI,Noto Sans SC,sans-serif; font-size: 15px; font-weight: 700; fill: #0f172a; }
+      .chip { font-family: -apple-system,BlinkMacSystemFont,Segoe UI,Noto Sans SC,sans-serif; font-size: 11px; fill: #1e3a8a; }
+      .flow { stroke: #64748b; stroke-width: 1.4; fill: none; marker-end: url(#arrow); }
+    </style>
+  </defs>
+  <rect x="40" y="116" width="250" height="430" rx="14" class="box" fill="#ffffff"/>
+  <text x="60" y="144" class="head">数据源</text>
+  <text x="60" y="165" class="small">先读元数据；数据行只经受治理的路径读取。</text>
+  <rect x="60" y="190" width="210" height="58" rx="10" fill="#eff6ff" class="box"/>
+  <text x="76" y="214" class="label">SQL 数据库</text>
+  <text x="76" y="232" class="small">PostgreSQL · MySQL · SQL Server</text>
+  <rect x="60" y="262" width="210" height="58" rx="10" fill="#eff6ff" class="box"/>
+  <text x="76" y="286" class="label">文件与 API</text>
+  <text x="76" y="304" class="small">CSV 目录 · REST / OpenAPI</text>
+  <rect x="60" y="334" width="210" height="72" rx="10" fill="#f0fdf4" class="box"/>
+  <text x="76" y="358" class="label">元数据扫描</text>
+  <text x="76" y="376" class="small">表 · 字段 · 主外键 · 字段画像</text>
+  <text x="76" y="392" class="small">不靠样本数据猜业务含义。</text>
+  <rect x="60" y="430" width="210" height="86" rx="10" fill="#fff7ed" class="box"/>
+  <text x="76" y="454" class="label">执行绑定</text>
+  <text x="76" y="472" class="small">HTTP 操作与显式写回</text>
+  <text x="76" y="488" class="small">object.operation · 预检 · 复核</text>
+  <text x="76" y="504" class="small">不做隐式写入。</text>
+  <rect x="330" y="116" width="540" height="430" rx="16" class="box" fill="#ffffff"/>
+  <text x="352" y="144" class="head">可治理语义内核</text>
+  <text x="352" y="165" class="small">版本化、可审核的声明。图谱与表格是同一份模型的两种视图。</text>
+  <rect x="352" y="186" width="224" height="60" rx="10" fill="#eef2ff" class="box"/>
+  <text x="368" y="210" class="label">本体草案</text>
+  <text x="368" y="228" class="small">对象 · 属性 · 关系</text>
+  <rect x="624" y="186" width="224" height="60" rx="10" fill="#eef2ff" class="box"/>
+  <text x="640" y="210" class="label">物理映射</text>
+  <text x="640" y="228" class="small">表 / 字段 ↔ 对象 / 属性</text>
+  <rect x="352" y="270" width="496" height="150" rx="12" fill="#f8fafc" class="box"/>
+  <text x="368" y="294" class="label" font-weight="700">声明</text>
+  <rect x="368" y="308" width="102" height="26" rx="13" fill="#dbeafe"/><text x="382" y="326" class="chip">对象</text>
+  <rect x="478" y="308" width="108" height="26" rx="13" fill="#dbeafe"/><text x="492" y="326" class="chip">属性</text>
+  <rect x="594" y="308" width="100" height="26" rx="13" fill="#dbeafe"/><text x="608" y="326" class="chip">关系</text>
+  <rect x="702" y="308" width="128" height="26" rx="13" fill="#dbeafe"/><text x="716" y="326" class="chip">操作类型</text>
+  <rect x="368" y="342" width="84" height="26" rx="13" fill="#ede9fe"/><text x="382" y="360" class="chip">公理</text>
+  <rect x="460" y="342" width="72" height="26" rx="13" fill="#ede9fe"/><text x="474" y="360" class="chip">规则</text>
+  <rect x="540" y="342" width="94" height="26" rx="13" fill="#dcfce7"/><text x="554" y="360" class="chip">指标口径</text>
+  <rect x="642" y="342" width="88" height="26" rx="13" fill="#dcfce7"/><text x="656" y="360" class="chip">术语词表</text>
+  <rect x="738" y="342" width="92" height="26" rx="13" fill="#dcfce7"/><text x="752" y="360" class="chip">值类型</text>
+  <text x="368" y="394" class="small">发布即冻结 · 派生重审 · 随完整模型包迁移</text>
+  <rect x="352" y="440" width="238" height="78" rx="10" fill="#fef2f2" class="box"/>
+  <text x="368" y="464" class="label">规则沙箱</text>
+  <text x="368" y="482" class="small">AST 白名单 · fail-closed</text>
+  <text x="368" y="498" class="small">无法求值不是通过。</text>
+  <rect x="610" y="440" width="238" height="78" rx="10" fill="#fef2f2" class="box"/>
+  <text x="626" y="464" class="label">决策记录</text>
+  <text x="626" y="482" class="small">结论 · 规则 · 证据 · 操作者</text>
+  <text x="626" y="498" class="small">落库、可复核、可追责。</text>
+  <rect x="900" y="116" width="260" height="430" rx="14" class="box" fill="#ffffff"/>
+  <text x="920" y="144" class="head">交付界面</text>
+  <text x="920" y="165" class="small">同一份模型、同一套治理，覆盖每个入口。</text>
+  <rect x="920" y="190" width="220" height="48" rx="9" fill="#f0f9ff" class="box"/>
+  <text x="936" y="212" class="label">Web 控制台</text><text x="936" y="228" class="small">建模 · 审核 · 问数</text>
+  <rect x="920" y="250" width="220" height="48" rx="9" fill="#f0f9ff" class="box"/>
+  <text x="936" y="272" class="label">MCP</text><text x="936" y="288" class="small">智能体建模与调整</text>
+  <rect x="920" y="310" width="220" height="48" rx="9" fill="#f0f9ff" class="box"/>
+  <text x="936" y="332" class="label">HTTP API</text><text x="936" y="348" class="small">受治理写入 · 读模型</text>
+  <rect x="920" y="370" width="220" height="48" rx="9" fill="#f0f9ff" class="box"/>
+  <text x="936" y="392" class="label">CLI</text><text x="936" y="408" class="small">接入 · 建模 · 研判 · 打包</text>
+  <rect x="920" y="430" width="220" height="48" rx="9" fill="#f0f9ff" class="box"/>
+  <text x="936" y="452" class="label">TypeScript SDK</text><text x="936" y="468" class="small">类型化关系 · 研判 · 解释</text>
+  <rect x="920" y="490" width="220" height="46" rx="9" fill="#ecfdf5" class="box"/>
+  <text x="936" y="510" class="label">有依据的问数</text><text x="936" y="526" class="small">问题 → 计划 → SQL → 图表</text>
+  <rect x="40" y="590" width="1120" height="92" rx="14" fill="#0f172a"/>
+  <text x="64" y="618" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Noto Sans SC,sans-serif" font-size="14" font-weight="700" fill="#f8fafc">平台存储</text>
+  <text x="64" y="640" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Noto Sans SC,sans-serif" font-size="12" fill="#cbd5e1">版本 · 映射 · 审核 · 角色与范围 · API Key · 审计 · 收藏看板</text>
+  <text x="64" y="662" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Noto Sans SC,sans-serif" font-size="12" fill="#93c5fd">源系统仍是源系统：元数据只读，数据行只经受治理的显式绑定读取。</text>
+  <path d="M290 400 C310 400 312 380 352 380" class="flow"/>
+</svg>
