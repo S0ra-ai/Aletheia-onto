@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useState } from 'react';
 import { ONTOLOGY_STATUS } from '../../i18n/labels';
 import { useLabel, useT } from '../../i18n/locale';
 import { discardedReport } from '../../i18n/text';
@@ -7,11 +7,15 @@ import { PlusOutlined, EditOutlined, EyeOutlined, ImportOutlined } from '@ant-de
 import { useNavigate } from 'react-router-dom';
 import { dataSourceApi, industryBlueprintApi, ontologyApi, requestErrorMessage } from '../../api';
 import type { Ontology, DataSource, OntologyDraftCreate, IndustryBlueprint } from '../../types';
+import { AuthContext } from '../../auth/context';
+import { CAPABILITIES } from '../../auth/session';
+import OntologyBundleImport from './OntologyBundleImport';
 
 const { Title } = Typography;
 const { Option } = Select;
 
 const OntologyList: React.FC = () => {
+  const auth = useContext(AuthContext);
   const label = useLabel();
   const navigate = useNavigate();
   const t = useT();
@@ -122,13 +126,13 @@ const OntologyList: React.FC = () => {
           >
             {t('ontology.view')}
           </Button>
-          <Button
+          {record.status === 'draft' && auth?.can(CAPABILITIES.write) && <Button
             type="link"
             icon={<EditOutlined />}
-            onClick={() => navigate(`/ontology/${record.id}/edit`)}
+            onClick={() => navigate(`/ontology/${record.id}?tab=objects`)}
           >
             {t('ontology.edit')}
-          </Button>
+          </Button>}
         </Space>
       ),
     },
@@ -139,6 +143,10 @@ const OntologyList: React.FC = () => {
       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 16 }}>
         <Title level={3}>{t('ontology.title')}</Title>
         <Space>
+          {auth?.can(CAPABILITIES.write) && <OntologyBundleImport
+            dataSources={dataSources}
+            onImported={result => navigate(`/ontology/${result.ontologyId}?tab=objects`)}
+          />}
           <Button
             icon={<ImportOutlined />}
             onClick={() => setBlueprintModalVisible(true)}

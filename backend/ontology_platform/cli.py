@@ -394,6 +394,112 @@ def cmd_codegen(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_bundle_export(args: argparse.Namespace) -> int:
+    """Write the portable core model as JSON for another installation."""
+    from .ontology_bundle import BundleError, export_ontology_bundle
+
+    try:
+        bundle = export_ontology_bundle(_platform_db(args), args.ontology_id)
+    except (BundleError, ValueError) as error:
+        return _fail(str(error))
+    content = json.dumps(bundle, ensure_ascii=False, indent=2)
+    if args.output:
+        target = Path(args.output)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+        _print(
+            {
+                "written": str(target),
+                "format": bundle["format"],
+                "formatVersion": bundle["formatVersion"],
+                "scope": bundle["scope"],
+                "counts": bundle["counts"],
+            }
+        )
+    else:
+        print(content)
+    return 0
+
+
+def _binding(value: str) -> tuple[str, int]:
+    source_key, separator, raw_id = value.partition("=")
+    try:
+        source_id = int(raw_id) if separator and source_key.strip() else 0
+    except ValueError:
+        source_id = 0
+    if not source_key.strip() or source_id <= 0:
+        raise argparse.ArgumentTypeError(_t("bundle_binding_format"))
+    return source_key.strip(), source_id
+
+
+def cmd_bundle_import(args: argparse.Namespace) -> int:
+    """Import a source-bound core model as a new draft."""
+    from .ontology_bundle import BundleError, import_ontology_bundle
+
+    source = Path(args.file)
+    try:
+        bundle = json.loads(source.read_text(encoding="utf-8"))
+    except OSError as error:
+        return _fail(_t("bundle_file_read_failed", file=str(source), reason=error))
+    except (TypeError, ValueError):
+        return _fail(_t("bundle_file_invalid", file=str(source)))
+    keys = [key for key, _ in args.bind]
+    if len(keys) != len(set(keys)):
+        return _fail(_t("bundle_binding_duplicate"))
+    try:
+        result = import_ontology_bundle(
+            _platform_db(args),
+            bundle,
+            version=args.version,
+            source_bindings=dict(args.bind),
+            actor=args.actor,
+            name=args.name or None,
+            domain=args.domain or None,
+        )
+    except (BundleError, ValueError) as error:
+        return _fail(str(error))
+    _print(result)
+    return 0
+
+
+def cmd_api_key_list(args: argparse.Namespace) -> int:
+    """List service credentials without secrets."""
+    from .auth import list_api_keys
+
+    _print({"items": list_api_keys(_platform_db(args))})
+    return 0
+
+
+def cmd_api_key_create(args: argparse.Namespace) -> int:
+    """Issue a service credential, printing the secret once."""
+    from .auth import ApiKeyError, create_api_key
+
+    try:
+        result = create_api_key(
+            _platform_db(args),
+            args.name,
+            args.role,
+            expires_days=args.expires_days,
+            actor=args.actor,
+        )
+    except ApiKeyError as error:
+        return _fail(str(error))
+    _print(result)
+    return 0
+
+
+def cmd_api_key_revoke(args: argparse.Namespace) -> int:
+    """Revoke a service credential immediately."""
+    from .auth import ApiKeyError, revoke_api_key
+
+    try:
+        result = revoke_api_key(_platform_db(args), args.key_id, args.actor)
+    except ApiKeyError as error:
+        return _fail(str(error))
+    _print(result)
+    return 0
+
+
 def cmd_demo(args: argparse.Namespace) -> int:
     """Run the whole loop against a built-in sample system.
 
@@ -426,6 +532,13 @@ def cmd_demo(args: argparse.Namespace) -> int:
         }
     )
     return 0
+
+
+def cmd_mcp(args: argparse.Namespace) -> int:
+    """Run the ontology-modelling MCP server over stdio."""
+    from .mcp_server import serve
+
+    return serve(_platform_db(args), actor=args.actor, role_code=args.role)
 
 
 def cmd_passwd(args: argparse.Namespace) -> int:
@@ -818,6 +931,40 @@ def build_parser() -> argparse.ArgumentParser:
     )
     codegen.set_defaults(func=cmd_codegen)
 
+    bundle_export = sub.add_parser("bundle-export", help=_t("bundle_export_help"))
+    bundle_export.add_argument("ontology_id", type=int)
+    bundle_export.add_argument("--output", default="", help=_t("export_output_help"))
+    bundle_export.set_defaults(func=cmd_bundle_export)
+
+    bundle_import = sub.add_parser("bundle-import", help=_t("bundle_import_help"))
+    bundle_import.add_argument("file", help=_t("bundle_import_file_help"))
+    bundle_import.add_argument("--version", required=True, help=_t("bundle_import_version_help"))
+    bundle_import.add_argument("--name", default="", help=_t("model_name_help"))
+    bundle_import.add_argument("--domain", default="", help=_t("model_domain_help"))
+    bundle_import.add_argument(
+        "--bind",
+        action="append",
+        default=[],
+        type=_binding,
+        metavar="SOURCE_KEY=DATA_SOURCE_ID",
+        help=_t("bundle_import_bind_help"),
+    )
+    bundle_import.add_argument("--actor", default="cli", help=_t("bundle_import_actor_help"))
+    bundle_import.set_defaults(func=cmd_bundle_import)
+
+    api_key_list = sub.add_parser("api-key-list", help=_t("api_key_list_help"))
+    api_key_list.set_defaults(func=cmd_api_key_list)
+    api_key_create = sub.add_parser("api-key-create", help=_t("api_key_create_help"))
+    api_key_create.add_argument("name", help=_t("api_key_name_help"))
+    api_key_create.add_argument("--role", default="analyst", help=_t("api_key_role_help"))
+    api_key_create.add_argument("--expires-days", type=int, default=365, help=_t("api_key_expires_help"))
+    api_key_create.add_argument("--actor", default="cli", help=_t("api_key_actor_help"))
+    api_key_create.set_defaults(func=cmd_api_key_create)
+    api_key_revoke = sub.add_parser("api-key-revoke", help=_t("api_key_revoke_help"))
+    api_key_revoke.add_argument("key_id", type=int, help=_t("api_key_id_help"))
+    api_key_revoke.add_argument("--actor", default="cli", help=_t("api_key_actor_help"))
+    api_key_revoke.set_defaults(func=cmd_api_key_revoke)
+
     demo = sub.add_parser("demo", help=_t("demo_help"))
     demo.add_argument("--sample-db", default="", help=_t("demo_sample_db_help"))
     demo.add_argument(
@@ -826,6 +973,11 @@ def build_parser() -> argparse.ArgumentParser:
         help=_t("demo_quiet_help"),
     )
     demo.set_defaults(func=cmd_demo)
+
+    mcp = sub.add_parser("mcp", help=_t("mcp_help"))
+    mcp.add_argument("--actor", default="mcp", help=_t("mcp_actor_help"))
+    mcp.add_argument("--role", default="analyst", help=_t("mcp_role_help"))
+    mcp.set_defaults(func=cmd_mcp)
 
     passwd = sub.add_parser("passwd", help=_t("passwd_help"))
     passwd.add_argument("--username", default="admin", help=_t("passwd_username_help"))

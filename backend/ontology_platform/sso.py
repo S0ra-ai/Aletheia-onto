@@ -60,12 +60,14 @@ from datetime import timedelta
 from typing import Any, Optional
 
 from .auth import (
-    ROLE_CAPABILITIES,
     TOKEN_BYTES,
     AuthenticationError,
     Principal,
+    assignable_role_codes_in_connection,
     format_moment,
     hash_token,
+    role_capabilities_in_connection,
+    role_exists_in_connection,
     utc_now,
 )
 from .context import PlatformDb
@@ -229,7 +231,8 @@ def declare_group_mapping(
 ) -> dict[str, Any]:
     """Map one provider group to one platform role.
 
-    The role must already exist in `ROLE_CAPABILITIES`. A mapping to an unknown role would
+    The role must already exist in the platform role table or the built-in presets. A mapping
+    to an unknown role would
     produce a principal whose capabilities resolve to nothing -- the user would
     authenticate successfully and then be refused by every endpoint, which reads as a
     platform fault rather than a configuration one.
@@ -238,10 +241,10 @@ def declare_group_mapping(
     role = (role_code or "").strip()
     if not group:
         raise SsoError("提供方组名不能为空")
-    if role not in ROLE_CAPABILITIES:
-        raise SsoError(f"未知平台角色 {role}，可选: {'、'.join(sorted(ROLE_CAPABILITIES))}")
-
     with connect(platform_db) as conn:
+        if not role_exists_in_connection(conn, role):
+            supported = assignable_role_codes_in_connection(conn)
+            raise SsoError(f"未知平台角色 {role}，可选: {'、'.join(supported)}")
         init_sso_schema(conn)
         conn.execute("delete from sso_group_mapping where provider_group = ?", (group,))
         conn.execute(
@@ -376,7 +379,11 @@ def _mapped_role(platform_db: PlatformDb, groups: Any) -> Optional[str]:
     roles = {mappings[name] for name in candidates if name in mappings}
     if not roles:
         return None
-    return max(roles, key=lambda role: len(ROLE_CAPABILITIES.get(role, ())))
+    with connect(platform_db) as conn:
+        return max(
+            sorted(roles),
+            key=lambda role: len(role_capabilities_in_connection(conn, role)),
+        )
 
 
 def login_with_assertion(
@@ -481,6 +488,7 @@ def login_with_assertion(
             username=username,
             display_name=display_name,
             role_code=role_code,
+            granted_capabilities=role_capabilities_in_connection(conn, role_code),
         )
 
     return {

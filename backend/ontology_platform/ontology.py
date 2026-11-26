@@ -16,6 +16,9 @@ from .derived_attributes import Quantity, UnitError, get_unit
 from .events import EVENT_CATEGORY_LABELS, EVENT_TABLE, EVENT_TYPE_TABLE, event_tables_exist
 from .industry_blueprints import IndustryBlueprint, get_industry_blueprint, infer_industry_blueprint
 from .metadata import delete_referencing_rows
+from .metric_definitions import metric_row
+from .model_lifecycle import require_editable_model
+from .operation_types import operation_row
 from .pagination import resolve_page
 from .relations import (
     AGGREGATION,
@@ -32,6 +35,7 @@ from .relations import (
     shapes_for_table,
 )
 from .rule_sandbox import MappedValue, validate_rule_expression
+from .schema import table_exists
 from .type_hierarchy import ancestors_of
 from .vocabulary import blueprint_attribute_labels, blueprint_object_labels
 
@@ -481,7 +485,7 @@ def summarize_ontology(conn: sqlite3.Connection, ontology_id: int) -> dict[str, 
         raise ValueError(f"本体不存在: {ontology_id}")
     objects = conn.execute(
         """
-        select bo.id, bo.ontology_id, bo.code, bo.name, bo.description, st.table_name
+        select bo.id, bo.ontology_id, bo.code, bo.name, bo.description, bo.source_table_id, st.table_name
         from business_object bo
         left join source_table st on st.id = bo.source_table_id
         where bo.ontology_id = ?
@@ -492,8 +496,8 @@ def summarize_ontology(conn: sqlite3.Connection, ontology_id: int) -> dict[str, 
     attributes = conn.execute(
         """
         select ba.id, bo.id as object_id, ba.code, ba.name, ba.data_type,
-               ba.required, sc.column_name, bo.code as object_code,
-               ba.derived_expression, ba.unit
+               ba.required, ba.source_column_id, sc.column_name, bo.code as object_code,
+               ba.derived_expression, ba.unit, ba.value_type_code
         from business_attribute ba
         join business_object bo on bo.id = ba.object_id
         left join source_column sc on sc.id = ba.source_column_id
@@ -538,6 +542,36 @@ def summarize_ontology(conn: sqlite3.Connection, ontology_id: int) -> dict[str, 
         """,
         (ontology_id,),
     ).fetchall()
+    value_types = (
+        conn.execute(
+            "select * from business_value_type where ontology_id = ? order by code",
+            (ontology_id,),
+        ).fetchall()
+        if table_exists(conn, "business_value_type")
+        else []
+    )
+    metrics = (
+        [
+            metric_row(row)
+            for row in conn.execute(
+                "select * from business_metric where ontology_id = ? order by object_code, code",
+                (ontology_id,),
+            ).fetchall()
+        ]
+        if table_exists(conn, "business_metric")
+        else []
+    )
+    operation_types = (
+        [
+            operation_row(row)
+            for row in conn.execute(
+                "select * from business_operation where ontology_id = ? order by object_code, code",
+                (ontology_id,),
+            ).fetchall()
+        ]
+        if table_exists(conn, "business_operation")
+        else []
+    )
     return {
         **_ontology_summary_row(ontology),
         "ontology": _ontology_summary_row(ontology),
@@ -546,6 +580,9 @@ def summarize_ontology(conn: sqlite3.Connection, ontology_id: int) -> dict[str, 
         "relations": [_business_relation_row(row) for row in relations],
         "mappings": [semantic_mapping_row(row, mapping_target_codes(conn, ontology_id)) for row in mappings],
         "rules": [business_rule_row(row) for row in rules],
+        "valueTypes": [value_type_row(row) for row in value_types],
+        "metrics": metrics,
+        "operationTypes": operation_types,
     }
 
 
@@ -848,6 +885,10 @@ def _create_ontology(
         if existing["status"] == "published":
             raise ValueError(f"本体版本已发布，不能重新生成草案: {name} 0.1.0。请派生新版本。")
         ontology_id = int(existing["id"])
+        # The source lookup may have seen a draft before another transaction
+        # published it. Lock and check its current state before any cleanup;
+        # retired versions retain their declarations too.
+        require_editable_model(conn, ontology_id)
         discarded = _count_attached_rows(conn, ontology_id)
         # Through the catalog, to any depth. A hand-written list of tables was correct when it
         # was written and stopped being correct the first time a feature module added one:
@@ -1447,6 +1488,7 @@ def _business_object_row(row: sqlite3.Row) -> dict[str, Any]:
         "code": row["code"],
         "name": row["name"],
         "description": row["description"],
+        "sourceTableId": row["source_table_id"],
         "sourceTable": row["table_name"],
         "source_table": row["table_name"],
         "table_name": row["table_name"],
@@ -1465,6 +1507,7 @@ def _business_attribute_row(row: sqlite3.Row) -> dict[str, Any]:
 
     derived_expression = _get("derived_expression")
     unit = _get("unit")
+    value_type_code = _get("value_type_code")
     return {
         "id": row["id"],
         "objectId": row["object_id"],
@@ -1476,6 +1519,7 @@ def _business_attribute_row(row: sqlite3.Row) -> dict[str, Any]:
         "data_type": row["data_type"],
         "required": bool(row["required"]),
         "sourceColumn": row["column_name"],
+        "sourceColumnId": row["source_column_id"],
         "source_column": row["column_name"],
         # A derived attribute is an ordinary attribute to every consumer; only the
         # provenance differs, which is what these two fields state.
@@ -1484,7 +1528,40 @@ def _business_attribute_row(row: sqlite3.Row) -> dict[str, Any]:
         "derived_expression": derived_expression,
         "unit": unit,
         "unitName": _unit_label(unit),
+        "valueTypeCode": value_type_code,
+        "value_type_code": value_type_code,
         "description": "",
+    }
+
+
+def value_type_row(row: sqlite3.Row) -> dict[str, Any]:
+    """Wire shape for a declared semantic value type.
+
+    Kept in this module so the ontology detail, bundle export and comparison can share one
+    projection; a second copy is how the value type's enum list would end up as a JSON
+    string in one screen and an array in another.
+    """
+    try:
+        enum_values = json.loads(row["enum_values"] or "[]")
+    except (json.JSONDecodeError, TypeError):
+        enum_values = []
+    return {
+        "id": int(row["id"]),
+        "ontologyId": int(row["ontology_id"]),
+        "code": row["code"],
+        "name": row["name"],
+        "baseType": row["base_type"],
+        "description": row["description"] or "",
+        "exampleValue": row["example_value"] or "",
+        "enumValues": enum_values if isinstance(enum_values, list) else [],
+        "pattern": row["pattern"] or "",
+        "minValue": row["min_value"],
+        "maxValue": row["max_value"],
+        "minLength": row["min_length"],
+        "maxLength": row["max_length"],
+        "status": row["status"],
+        "createdAt": str(row["created_at"]),
+        "updatedAt": str(row["updated_at"]),
     }
 
 

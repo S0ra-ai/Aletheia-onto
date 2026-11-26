@@ -232,12 +232,19 @@ export interface PermissionRole {
 }
 
 export interface PermissionRoleRoles {
+  apiKeyCount: number;
+  capabilities: string[];
   code: string;
   created_at: string;
   description: string;
+  editable: boolean;
   id: number;
   is_system: number;
   name: string;
+  policyCount: number;
+  ssoMappingCount: number;
+  toolAuthorizationCount: number;
+  userCount: number;
 }
 
 export interface SemanticMapping {

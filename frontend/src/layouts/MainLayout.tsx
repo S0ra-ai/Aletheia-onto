@@ -18,6 +18,7 @@ import {
   BookOutlined,
   MessageOutlined,
   GlobalOutlined,
+  BarChartOutlined,
 } from '@ant-design/icons';
 import { useNavigate, useLocation, Outlet } from 'react-router-dom';
 import { useAuth } from '../auth/useAuth';
@@ -69,6 +70,11 @@ const menuItems: MenuItem[] = [
     key: '/chat',
     icon: <ThunderboltOutlined />,
     labelKey: 'shell.nav.chat',
+  },
+  {
+    key: '/analytics',
+    icon: <BarChartOutlined />,
+    labelKey: 'shell.nav.analytics',
   },
   {
     key: '/objects',

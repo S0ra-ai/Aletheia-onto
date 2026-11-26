@@ -581,6 +581,7 @@ def _extract_instance_hint(question: str, vocabulary: DomainVocabulary | None = 
     if vocabulary is not None:
         labels = [term.name for term in vocabulary.objects if term.name]
         labels.extend(term.code for term in vocabulary.objects if term.code)
+        labels.extend(alias for term in vocabulary.objects for alias in term.aliases)
         for label in sorted(labels, key=len, reverse=True):
             match = re.search(rf"{re.escape(label)}\s*#?([0-9]+)\b", question, re.IGNORECASE)
             if match:

@@ -177,6 +177,13 @@ def test_the_versioned_tree_is_behind_the_same_middleware() -> None:
 EXPECTED_ADMIN_ONLY = {
     "POST /auth/users",
     "PATCH /auth/users/1/status",
+    "PATCH /auth/users/1/role",
+    "DELETE /auth/users/1",
+    "POST /auth/users/1/reset-password",
+    # A service credential can act without a person present. Issuing or revoking one changes
+    # machine access and stays administrative even though the key inherits a non-admin role.
+    "POST /auth/api-keys",
+    "DELETE /auth/api-keys/1",
     "POST /demo/bootstrap",
     "POST /demo/bootstrap/equipment",
     "POST /agent/roles",
@@ -192,6 +199,9 @@ EXPECTED_ADMIN_ONLY = {
     # 因此与「开通租户」同级，仅管理员。
     "PUT /tenants/1/quotas",
     "POST /permissions/roles",
+    "PUT /permissions/roles/1/capabilities",
+    "PUT /permissions/roles/1",
+    "DELETE /permissions/roles/1",
     "POST /permissions/policies",
     "POST /tools",
     "POST /tools/authorize",

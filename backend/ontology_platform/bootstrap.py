@@ -27,16 +27,21 @@ from typing import Any, Callable
 
 from .agent_roles import init_agent_role_schema
 from .aggregation import init_aggregate_schema
+from .analytics import init_analytics_schema
 from .auth import init_auth_schema
 from .axioms import init_axiom_schema
 from .conversations import init_conversation_schema
 from .entity_resolution import init_entity_resolution_schema
 from .events import init_event_schema
+from .glossary import init_glossary_schema
 from .knowledge_documents import init_knowledge_schema
+from .metric_definitions import init_metric_schema
 from .migrations import apply_migrations, init_migration_schema
+from .operation_types import init_operation_schema
 from .quotas import init_quota_schema
 from .sso import init_sso_schema
 from .temporal import init_temporal_schema
+from .value_types import init_value_type_schema
 from .workflow_permission import init_workflow_and_permission_schema
 
 logger = logging.getLogger(__name__)
@@ -55,6 +60,11 @@ FEATURE_SCHEMAS: tuple[Callable[[Any], None], ...] = (
     init_aggregate_schema,
     init_conversation_schema,
     init_event_schema,
+    init_glossary_schema,
+    init_value_type_schema,
+    init_metric_schema,
+    init_analytics_schema,
+    init_operation_schema,
     init_temporal_schema,
     init_entity_resolution_schema,
     init_axiom_schema,

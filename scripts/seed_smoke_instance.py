@@ -35,6 +35,7 @@ from ontology_platform.conversations import append_message, ensure_conversation,
 from ontology_platform.database import connect
 from ontology_platform.knowledge_base import initialize_knowledge_base
 from ontology_platform.knowledge_documents import ingest_document, review_knowledge_entry
+from ontology_platform.operation_types import create_operation, init_operation_schema
 from ontology_platform.tenancy import provision_tenant
 from ontology_platform.workflow_permission import (
     create_role,
@@ -65,6 +66,24 @@ def seed(platform_db: Path) -> dict[str, object]:
     initialize_knowledge_base(platform_db, _first_source_id(platform_db))
     done["knowledgeBase"] = True
 
+    with connect(platform_db) as conn:
+        init_operation_schema(conn)
+        has_operation = conn.execute("select 1 from business_operation limit 1").fetchone() is not None
+        contract = conn.execute(
+            "select code from business_object where ontology_id = ? order by code limit 1",
+            (ontology_id,),
+        ).fetchone()
+    if not has_operation and contract is not None:
+        create_operation(
+            platform_db,
+            ontology_id,
+            code="smoke_submit",
+            name="提交（渲染检查）",
+            object_code=str(contract["code"]),
+            operation_type="action",
+            description="渲染检查用操作声明",
+            actor="smoke",
+        )
     with connect(platform_db) as conn:
         document = conn.execute("select id from knowledge_document order by id limit 1").fetchone()
     if document is None:

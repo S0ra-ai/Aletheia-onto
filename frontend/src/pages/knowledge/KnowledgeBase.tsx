@@ -154,6 +154,8 @@ const KnowledgeBasePage: React.FC = () => {
 
   const pendingCount = entries.filter(entry => entry.status === 'pending').length;
   const confirmedCount = entries.filter(entry => entry.status === 'confirmed').length;
+  const currentOntology = ontologies.find(item => item.id === selected);
+  const editable = ['draft', 'reviewing'].includes(currentOntology?.status ?? '');
 
   return (
     <div>
@@ -166,7 +168,7 @@ const KnowledgeBasePage: React.FC = () => {
         </div>
         <Space>
           <Button icon={<ReloadOutlined />} onClick={() => selected != null && void load(selected)}>{t('knowledge.refresh')}</Button>
-          <Button type="primary" onClick={() => setUploadOpen(true)} disabled={selected == null}>
+          <Button type="primary" onClick={() => setUploadOpen(true)} disabled={!editable}>
             {t('knowledge.uploadButton')}
           </Button>
           <Select
@@ -189,6 +191,9 @@ const KnowledgeBasePage: React.FC = () => {
         title={t('knowledge.confirmedOnly')}
         description={t('knowledge.confirmedOnlyDetail')}
       />
+      {currentOntology && !editable && (
+        <Alert type="info" showIcon style={{ marginBottom: 16 }} title={t('ontology.modelFrozenTitle')} description={t('ontology.modelFrozenDetail')} />
+      )}
 
       {loading && !documents.length && <div style={{ textAlign: 'center', padding: 60 }}><Spin size="large" /></div>}
 
@@ -270,6 +275,7 @@ const KnowledgeBasePage: React.FC = () => {
                       <Button
                         type="link"
                         size="small"
+                        disabled={!editable}
                         onClick={() => {
                           setReviewing(row);
                           reviewForm.setFieldsValue({

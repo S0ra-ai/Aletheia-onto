@@ -17,11 +17,13 @@ Stability: internal. Routers are an implementation detail of the HTTP layer.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+import json
+
+from fastapi import APIRouter, Depends, HTTPException, Response
+from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from ..aggregation import AggregateSpec, AggregationError, define_aggregate, list_aggregates
-from ..auth import Principal
+from ..auth import CAP_ADMIN, Principal
 from ..axioms import (
     AxiomError,
     AxiomSpec,
@@ -31,6 +33,7 @@ from ..axioms import (
     list_axioms,
     remove_axiom,
 )
+from ..codegen import CodegenError, generate_typescript
 from ..derived_attributes import (
     DerivedAttributeError,
     DerivedSpec,
@@ -64,10 +67,244 @@ from ..instance_resolver import (
     get_object_resolver,
     supported_resolver_kinds,
 )
+from ..model_comparison import compare_ontology_versions
+from ..model_editor import (
+    ModelEditError,
+    auto_match_object_mappings,
+    delete_model_element,
+    model_catalog,
+    save_model_element,
+)
+from ..ontology_bundle import BundleError, export_ontology_bundle, import_ontology_bundle
 from ..temporal import TemporalError, instance_history, record_attribute_version
 from ..type_hierarchy import HierarchyError, declare_subtype, describe_hierarchy
 
 router = APIRouter()
+
+
+class OntologyBundleImportInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    bundle: dict[str, object]
+    version: str = Field(min_length=1, max_length=50)
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    domain: str | None = Field(default=None, min_length=1, max_length=255)
+    sourceBindings: dict[str, StrictInt] = Field(default_factory=dict)
+
+
+@router.get("/ontologies/{ontology_id}/bundle")
+def download_ontology_bundle(ontology_id: int) -> Response:
+    """Download a portable published model; no credentials or instance rows are included."""
+    try:
+        bundle = export_ontology_bundle(platform_db(), ontology_id)
+    except BundleError as error:
+        raise HTTPException(status_code=error.status, detail=str(error)) from error
+    version = bundle["ontology"]["version"]
+    return Response(
+        content=json.dumps(bundle, ensure_ascii=False, indent=2),
+        media_type="application/json",
+        headers={
+            "Content-Disposition": f'attachment; filename="ontology-{ontology_id}-v{version}.model.json"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.post("/ontologies/import-bundle", status_code=201)
+def upload_ontology_bundle(
+    payload: OntologyBundleImportInput,
+    principal: Principal = Depends(current_principal),
+) -> dict[str, object]:
+    """Import a core model bundle as a new draft and require mapping review again."""
+    try:
+        return import_ontology_bundle(
+            platform_db(),
+            payload.bundle,
+            version=payload.version,
+            source_bindings=payload.sourceBindings,
+            actor=principal.actor,
+            name=payload.name,
+            domain=payload.domain,
+        )
+    except BundleError as error:
+        raise HTTPException(status_code=error.status, detail=str(error)) from error
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+
+@router.get("/ontologies/{ontology_id}/codegen/typescript")
+def download_ontology_typescript(ontology_id: int) -> Response:
+    """Download a published model and its SDK without writing files on the server."""
+    try:
+        content = generate_typescript(platform_db(), ontology_id)
+    except CodegenError as error:
+        raise HTTPException(status_code=error.status, detail=str(error)) from error
+    except ValueError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    return Response(
+        content=content,
+        media_type="application/typescript",
+        headers={
+            "Content-Disposition": f'attachment; filename="ontology-{ontology_id}.ts"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.get("/ontologies/{ontology_id}/compare")
+def compare_model_versions(
+    ontology_id: int,
+    baseOntologyId: int,
+    reviews: bool = False,
+    limit: int = 50,
+    offset: int = 0,
+    principal: Principal = Depends(current_principal),
+) -> dict[str, object]:
+    try:
+        return compare_ontology_versions(
+            platform_db(),
+            ontology_id,
+            baseOntologyId,
+            reviews=reviews,
+            include_permissions=principal.can(CAP_ADMIN),
+            limit=limit,
+            offset=offset,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+
+
+class ModelDeclaration(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    code: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=255)
+
+
+class ObjectDeclaration(ModelDeclaration):
+    sourceTableId: int = Field(gt=0)
+    description: str = Field(default="", max_length=4000)
+
+
+class AttributeDeclaration(ModelDeclaration):
+    objectId: int = Field(gt=0)
+    sourceColumnId: int = Field(gt=0)
+    dataType: str
+    required: bool = False
+    valueTypeCode: str = Field(default="", max_length=64)
+
+
+class RelationDeclaration(ModelDeclaration):
+    sourceObjectId: int = Field(gt=0)
+    targetObjectId: int = Field(gt=0)
+    cardinality: str = "many_to_one"
+    relationKind: str = "association"
+    optional: bool = True
+
+
+def _save_declaration(
+    ontology_id: int, kind: str, payload: ModelDeclaration, principal: Principal, element_id: int | None = None
+) -> dict[str, object]:
+    try:
+        return save_model_element(
+            platform_db(), ontology_id, kind, payload.model_dump(), element_id=element_id, actor=principal.actor
+        )
+    except ModelEditError as error:
+        raise HTTPException(status_code=error.status, detail=str(error)) from error
+
+
+def _delete_declaration(ontology_id: int, kind: str, element_id: int, principal: Principal) -> dict[str, object]:
+    try:
+        return delete_model_element(platform_db(), ontology_id, kind, element_id, actor=principal.actor)
+    except ModelEditError as error:
+        raise HTTPException(status_code=error.status, detail=str(error)) from error
+
+
+@router.get("/ontologies/{ontology_id}/model-catalog")
+def get_model_catalog(ontology_id: int) -> dict[str, object]:
+    try:
+        return model_catalog(platform_db(), ontology_id)
+    except ModelEditError as error:
+        raise HTTPException(status_code=error.status, detail=str(error)) from error
+
+
+@router.post("/ontologies/{ontology_id}/objects")
+def create_object(
+    ontology_id: int, payload: ObjectDeclaration, principal: Principal = Depends(current_principal)
+) -> dict[str, object]:
+    return _save_declaration(ontology_id, "objects", payload, principal)
+
+
+@router.put("/ontologies/{ontology_id}/objects/{element_id}")
+def update_object(
+    ontology_id: int, element_id: int, payload: ObjectDeclaration, principal: Principal = Depends(current_principal)
+) -> dict[str, object]:
+    return _save_declaration(ontology_id, "objects", payload, principal, element_id)
+
+
+@router.delete("/ontologies/{ontology_id}/objects/{element_id}")
+def delete_object(
+    ontology_id: int, element_id: int, principal: Principal = Depends(current_principal)
+) -> dict[str, object]:
+    return _delete_declaration(ontology_id, "objects", element_id, principal)
+
+
+@router.post("/ontologies/{ontology_id}/objects/{object_code}/auto-match-mappings")
+def auto_match_object_mappings_route(
+    ontology_id: int,
+    object_code: str,
+    principal: Principal = Depends(current_principal),
+) -> dict[str, object]:
+    """Create pending mappings for source columns with an identical attribute code."""
+    try:
+        return auto_match_object_mappings(
+            platform_db(),
+            ontology_id,
+            object_code,
+            actor=principal.actor,
+        )
+    except ModelEditError as error:
+        raise HTTPException(status_code=error.status, detail=str(error)) from error
+
+
+@router.post("/ontologies/{ontology_id}/attributes")
+def create_attribute(
+    ontology_id: int, payload: AttributeDeclaration, principal: Principal = Depends(current_principal)
+) -> dict[str, object]:
+    return _save_declaration(ontology_id, "attributes", payload, principal)
+
+
+@router.put("/ontologies/{ontology_id}/attributes/{element_id}")
+def update_attribute(
+    ontology_id: int, element_id: int, payload: AttributeDeclaration, principal: Principal = Depends(current_principal)
+) -> dict[str, object]:
+    return _save_declaration(ontology_id, "attributes", payload, principal, element_id)
+
+
+@router.delete("/ontologies/{ontology_id}/attributes/{element_id}")
+def delete_attribute(
+    ontology_id: int, element_id: int, principal: Principal = Depends(current_principal)
+) -> dict[str, object]:
+    return _delete_declaration(ontology_id, "attributes", element_id, principal)
+
+
+@router.post("/ontologies/{ontology_id}/relations")
+def create_relation(
+    ontology_id: int, payload: RelationDeclaration, principal: Principal = Depends(current_principal)
+) -> dict[str, object]:
+    return _save_declaration(ontology_id, "relations", payload, principal)
+
+
+@router.put("/ontologies/{ontology_id}/relations/{element_id}")
+def update_relation(
+    ontology_id: int, element_id: int, payload: RelationDeclaration, principal: Principal = Depends(current_principal)
+) -> dict[str, object]:
+    return _save_declaration(ontology_id, "relations", payload, principal, element_id)
+
+
+@router.delete("/ontologies/{ontology_id}/relations/{element_id}")
+def delete_relation(
+    ontology_id: int, element_id: int, principal: Principal = Depends(current_principal)
+) -> dict[str, object]:
+    return _delete_declaration(ontology_id, "relations", element_id, principal)
 
 
 # -- Request models --
@@ -560,6 +797,7 @@ def declare_ontology_axiom(
                 object=payload.object,
                 note=payload.note,
             ),
+            actor=principal.actor,
         )
     except AxiomError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
@@ -572,6 +810,6 @@ def remove_ontology_axiom(
     principal: Principal = Depends(current_principal),
 ) -> dict[str, object]:
     try:
-        return remove_axiom(platform_db(), ontology_id, code)
+        return remove_axiom(platform_db(), ontology_id, code, actor=principal.actor)
     except AxiomError as error:
-        raise HTTPException(status_code=404, detail=str(error)) from error
+        raise HTTPException(status_code=error.status, detail=str(error)) from error

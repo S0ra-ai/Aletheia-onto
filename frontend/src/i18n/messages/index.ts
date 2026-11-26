@@ -25,6 +25,14 @@ import { workflow } from './workflow';
 import { permission } from './permission';
 import { tenancy } from './tenancy';
 import { backup } from './backup';
+import { bundle } from './bundle';
+import { glossary } from './glossary';
+import { valueTypes } from './valueTypes';
+import { metrics } from './metrics';
+import { analytics } from './analytics';
+import { operations } from './operations';
+import { constraints } from './constraints';
+import { objectType } from './objectType';
 import { errors } from './errors';
 
 export type { MessageEntry };
@@ -49,6 +57,14 @@ const namespaces = {
   permission,
   tenancy,
   backup,
+  bundle,
+  glossary,
+  valueTypes,
+  metrics,
+  analytics,
+  operations,
+  constraints,
+  objectType,
   errors,
 };
 

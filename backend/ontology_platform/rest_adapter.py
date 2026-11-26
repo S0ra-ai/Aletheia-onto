@@ -316,6 +316,9 @@ class RestRuntime:
         rows = self.fetch_related_many(table_name, column_name, value)
         return rows[0] if rows else None
 
+    def query_rows(self, query: str, params: tuple[Any, ...] = ()) -> list[dict[str, Any]]:
+        raise NotImplementedError("REST sources do not accept generated SQL.")
+
     def fetch_related_many(self, table_name: str, column_name: str, value: Any) -> list[dict[str, Any]]:
         try:
             rows = self.rows(table_name)

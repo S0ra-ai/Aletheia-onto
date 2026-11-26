@@ -174,7 +174,7 @@ def _swept_routes() -> set[str]:
     paths = set()
     for route in list(module.ROUTES) + list(module.ID_ROUTES):
         path = route.split("?", 1)[0]
-        path = re.sub(r"\{(ontology|source)\}", "*", path)
+        path = re.sub(r"\{(ontology|source|object|instance)\}", "*", path)
         path = re.sub(r"/\d+(?=/|$)", "/*", path)
         paths.add(path)
     # `/admin/ontology/{ontology}?tab=objects` normalises to `/admin/ontology/*`, and so does

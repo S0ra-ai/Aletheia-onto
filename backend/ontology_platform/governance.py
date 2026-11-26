@@ -1,18 +1,32 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from .context import PlatformDb
 from .database import connect, last_insert_id
+from .model_lifecycle import require_editable_model
 from .ontology import business_rule_row, mapping_target_codes, semantic_mapping_row
 from .pagination import page_block, resolve_page
+from .relations import MAPPING_COLUMN_TO_ATTRIBUTE, MAPPING_TABLE_TO_OBJECT
 from .release_readiness import assess_ontology_release_readiness
-from .schema import table_exists
+from .schema import dialect_of, quote_identifier, table_exists
 from .semantic_kernel import validate_rule_expression
 from .type_hierarchy import inherited_rule_scopes
 
 VALID_MAPPING_STATUSES = {"pending", "confirmed", "rejected"}
+MAX_MAPPING_REVIEW_SELECTION = 200
+
+
+class MappingReviewError(ValueError):
+    """A review request whose selection is invalid or no longer pending."""
+
+    def __init__(self, message: str, *, status: int = 400) -> None:
+        super().__init__(message)
+        self.status = status
+
+
 VALID_ONTOLOGY_STATUSES = {"draft", "reviewing", "published", "deprecated"}
 VALID_RULE_TYPES = {"validation", "derivation", "transition", "risk", "recommendation", "permission"}
 VALID_RULE_SEVERITIES = {"info", "warning", "blocking"}
@@ -20,6 +34,65 @@ VALID_RULE_SEVERITIES = {"info", "warning", "blocking"}
 # ontology is `deprecated`, and offering one vocabulary where the other belongs is how
 # the rule form came to offer 草案／已发布 while the API accepts 停用.
 VALID_RULE_STATUSES = {"draft", "published", "disabled"}
+
+# Explicit declaration columns: IDs and creation times belong to the new version.
+# Instance observations, events, decisions and conversations are never copied.
+_VERSIONED_DECLARATIONS = (
+    (
+        "aggregates",
+        "cross_object_aggregate",
+        (
+            "scope_object_code",
+            "name",
+            "function",
+            "target_table",
+            "target_column",
+            "group_column",
+            "value_column",
+            "exclude_self",
+            "self_column",
+            "filter_column",
+            "filter_value",
+            "description",
+            "target_data_source_id",
+        ),
+    ),
+    ("axioms", "ontology_axiom", ("code", "kind", "subject", "object", "note")),
+    (
+        "eventTypes",
+        "business_event_type",
+        ("object_code", "code", "name", "category", "payload_fields", "description"),
+    ),
+    (
+        "crossSourceLinks",
+        "cross_source_link",
+        (
+            "name",
+            "primary_object_code",
+            "secondary_data_source_id",
+            "secondary_table",
+            "match_keys",
+            "prefix",
+            "merge_strategy",
+            "require_unique",
+            "description",
+        ),
+    ),
+    (
+        "permissionPolicies",
+        "permission_policy",
+        (
+            "role_id",
+            "object_code",
+            "can_read",
+            "can_write",
+            "can_execute",
+            "can_delete",
+            "filter_expression",
+            "description",
+        ),
+    ),
+)
 
 
 def _validate_rule_write(rule_type: str, severity: str, expression: str) -> None:
@@ -107,10 +180,13 @@ def review_semantic_mapping(
         mapping = conn.execute("select * from semantic_mapping where id = ?", (mapping_id,)).fetchone()
         if mapping is None:
             raise ValueError(f"语义映射不存在: {mapping_id}")
-        ontology = _require_ontology(conn, mapping["ontology_id"])
-        if ontology["status"] == "published":
-            raise ValueError("已发布本体的语义映射不可直接审核，请派生新版本。")
-        evidence = _append_review_note(mapping["evidence"], note)
+        require_editable_model(
+            conn, int(mapping["ontology_id"]), message="已发布本体的语义映射不可直接审核，请派生新版本。"
+        )
+        mapping = conn.execute("select * from semantic_mapping where id = ?", (mapping_id,)).fetchone()
+        if mapping is None:
+            raise ValueError(f"语义映射不存在: {mapping_id}")
+        evidence = append_review_note(mapping["evidence"], note)
         conn.execute(
             """
             update semantic_mapping
@@ -138,16 +214,40 @@ def bulk_review_semantic_mappings(
     status: str,
     reviewer: str,
     note: str = "",
+    *,
+    mapping_ids: list[int] | None = None,
 ) -> dict[str, Any]:
+    """Review all pending mappings, or an explicit pending selection atomically.
+
+    Omission preserves the original whole-ontology operation. An empty, foreign or
+    already-reviewed selection is refused rather than silently changing its scope.
+    """
     _validate_mapping_status(status)
+    if mapping_ids is not None and (
+        not 1 <= len(mapping_ids) <= MAX_MAPPING_REVIEW_SELECTION
+        or any(type(item) is not int or not 0 < item <= 2**63 - 1 for item in mapping_ids)
+        or len(set(mapping_ids)) != len(mapping_ids)
+    ):
+        raise MappingReviewError(f"请选择 1 至 {MAX_MAPPING_REVIEW_SELECTION} 条不重复的有效映射。")
     with connect(platform_db) as conn:
-        ontology = _require_ontology(conn, ontology_id)
-        if ontology["status"] == "published":
-            raise ValueError("已发布本体的语义映射不可直接审核，请派生新版本。")
+        require_editable_model(conn, ontology_id, message="已发布本体的语义映射不可直接审核，请派生新版本。")
+        selection = (
+            " and status = 'pending'"
+            if mapping_ids is None
+            else (" and id in (" + ",".join("?" for _ in mapping_ids) + ")")
+        )
+        # A locking read avoids an earlier MySQL snapshot and holds the selected rows
+        # until every status, reviewer, note and audit record has been committed.
+        locking = "" if dialect_of(conn) == "sqlite" else " for update"
         rows = conn.execute(
-            "select id, evidence from semantic_mapping where ontology_id = ? and status = 'pending'",
-            (ontology_id,),
+            f"select id, evidence, status from semantic_mapping where ontology_id = ?{selection} order by id{locking}",
+            (ontology_id, *(mapping_ids or [])),
         ).fetchall()
+        if mapping_ids is not None:
+            if len(rows) != len(mapping_ids):
+                raise MappingReviewError("所选映射不存在或不属于当前本体，请刷新后重新选择。", status=409)
+            if any(row["status"] != "pending" for row in rows):
+                raise MappingReviewError("所选映射已被审核，请刷新后重新选择。", status=409)
         for row in rows:
             conn.execute(
                 """
@@ -155,7 +255,7 @@ def bulk_review_semantic_mappings(
                 set status = ?, reviewer = ?, reviewed_at = current_timestamp, evidence = ?
                 where id = ?
                 """,
-                (status, reviewer, _append_review_note(row["evidence"], note), row["id"]),
+                (status, reviewer, append_review_note(row["evidence"], note), row["id"]),
             )
         conn.execute(
             "insert into audit_log (actor, action, target_type, target_id, detail) values (?, ?, ?, ?, ?)",
@@ -164,7 +264,16 @@ def bulk_review_semantic_mappings(
                 "bulk_review_semantic_mappings",
                 "ontology",
                 str(ontology_id),
-                json.dumps({"status": status, "count": len(rows), "note": note}, ensure_ascii=False),
+                json.dumps(
+                    {
+                        "status": status,
+                        "count": len(rows),
+                        "note": note,
+                        "scope": "all_pending" if mapping_ids is None else "selection",
+                        **({"mappingIds": sorted(mapping_ids)} if mapping_ids is not None else {}),
+                    },
+                    ensure_ascii=False,
+                ),
             ),
         )
         return {"ontologyId": ontology_id, "status": status, "reviewedCount": len(rows)}
@@ -230,6 +339,10 @@ def publish_ontology(
         # Re-reading here closes the window without a lock and without a transaction spanning
         # the gate assessment, which cannot be inside one -- it reads the live source databases
         # for drift.
+        # Draft authoring holds the same row through its entire transaction. Acquire it
+        # before re-reading mappings, so a model editor cannot invalidate a review between
+        # this final check and the publication write.
+        conn.execute("update ontology set status = status where id = ?", (ontology_id,))
         reread = _require_ontology(conn, ontology_id)
         if reread["status"] == "published":
             # Idempotent, and the honest answer: somebody else published this version while
@@ -300,12 +413,22 @@ def _assess_release_gates(platform_db: PlatformDb, ontology_id: int) -> dict[str
     return assess_ontology_release_readiness(platform_db, ontology_id)
 
 
+def validate_version_label(version: str) -> str:
+    """Normalize a user-supplied version label, or refuse it with an actionable sentence."""
+    raw_version = version
+    version = version.strip()
+    if not 1 <= len(version) <= 50 or re.search(r"[\x00-\x1f\x7f-\x9f]", raw_version):
+        raise ValueError("版本号须为 1 至 50 个字符，且不能包含控制字符。")
+    return version
+
+
 def derive_ontology_version(
     platform_db: PlatformDb,
     source_ontology_id: int,
     version: str,
     actor: str,
 ) -> dict[str, Any]:
+    version = validate_version_label(version)
     with connect(platform_db) as conn:
         source = _require_ontology(conn, source_ontology_id)
         if source["status"] != "published":
@@ -325,13 +448,29 @@ def derive_ontology_version(
 
         object_id_map: dict[int, int] = {}
         attribute_id_map: dict[int, int] = {}
+        value_type_count = _copy_value_types(conn, source_ontology_id, new_ontology_id)
+        metric_count = _copy_metrics(conn, source_ontology_id, new_ontology_id)
+        operation_count = _copy_operation_types(conn, source_ontology_id, new_ontology_id)
         _copy_business_objects(conn, source_ontology_id, new_ontology_id, object_id_map, attribute_id_map)
-        _copy_business_relations(conn, source_ontology_id, new_ontology_id, object_id_map)
+        relation_count = _copy_business_relations(conn, source_ontology_id, new_ontology_id, object_id_map)
         mapping_count = _copy_semantic_mappings(
             conn, source_ontology_id, new_ontology_id, object_id_map, attribute_id_map, source["version"]
         )
         rule_count = _copy_business_rules(conn, source_ontology_id, new_ontology_id)
         workflow_count = _copy_workflows(conn, source_ontology_id, new_ontology_id)
+        copied_counts = {
+            "objects": len(object_id_map),
+            "attributes": len(attribute_id_map),
+            "valueTypes": value_type_count,
+            "metrics": metric_count,
+            "operationTypes": operation_count,
+            "relations": relation_count,
+            "mappings": mapping_count,
+            "rules": rule_count,
+            "workflows": workflow_count,
+            **_copy_versioned_declarations(conn, source_ontology_id, new_ontology_id),
+            **_copy_knowledge(conn, source_ontology_id, new_ontology_id),
+        }
 
         conn.execute(
             "insert into audit_log (actor, action, target_type, target_id, detail) values (?, ?, ?, ?, ?)",
@@ -345,15 +484,15 @@ def derive_ontology_version(
                         "newOntologyId": new_ontology_id,
                         "sourceVersion": source["version"],
                         "newVersion": version,
-                        "mappings": mapping_count,
-                        "rules": rule_count,
-                        "workflows": workflow_count,
+                        **copied_counts,
                     },
                     ensure_ascii=False,
                 ),
             ),
         )
-        return _ontology_derivation_summary(conn, new_ontology_id, source_ontology_id, mapping_count, rule_count)
+        summary = _ontology_derivation_summary(conn, new_ontology_id, source_ontology_id, mapping_count, rule_count)
+        summary["copiedCounts"] = copied_counts
+        return summary
 
 
 def list_business_rules(
@@ -438,9 +577,7 @@ def update_business_rule(
 ) -> dict[str, Any]:
     _validate_rule_write(rule_type, severity, expression)
     with connect(platform_db) as conn:
-        ontology = _require_ontology(conn, ontology_id)
-        if ontology["status"] == "published":
-            raise ValueError("已发布本体的规则不可直接修改，请派生新版本。")
+        require_editable_model(conn, ontology_id, message="已发布本体的规则不可直接修改，请派生新版本。")
         existing = conn.execute(
             "select id from business_rule where id = ? and ontology_id = ?",
             (rule_id, ontology_id),
@@ -498,9 +635,7 @@ def delete_business_rule(
     platform_db: PlatformDb, ontology_id: int, rule_id: int, actor: str = "system"
 ) -> dict[str, Any]:
     with connect(platform_db) as conn:
-        ontology = _require_ontology(conn, ontology_id)
-        if ontology["status"] == "published":
-            raise ValueError("已发布本体的规则不可直接删除，请派生新版本。")
+        require_editable_model(conn, ontology_id, message="已发布本体的规则不可直接删除，请派生新版本。")
         rule = conn.execute(
             "select id, code from business_rule where id = ? and ontology_id = ?",
             (rule_id, ontology_id),
@@ -527,7 +662,7 @@ def toggle_business_rule_status(
     if status not in VALID_RULE_STATUSES:
         raise ValueError(f"不支持的状态: {status}")
     with connect(platform_db) as conn:
-        _require_ontology(conn, ontology_id)
+        require_editable_model(conn, ontology_id, message="已发布本体的规则不可直接修改，请派生新版本。")
         rule = conn.execute(
             "select id from business_rule where id = ? and ontology_id = ?",
             (rule_id, ontology_id),
@@ -572,9 +707,7 @@ def upsert_business_rule(
 ) -> dict[str, Any]:
     _validate_rule_write(rule_type, severity, expression)
     with connect(platform_db) as conn:
-        ontology = _require_ontology(conn, ontology_id)
-        if ontology["status"] == "published":
-            raise ValueError("已发布本体的规则不可直接修改，请派生新版本。")
+        require_editable_model(conn, ontology_id, message="已发布本体的规则不可直接修改，请派生新版本。")
         scope = conn.execute(
             "select id from business_object where ontology_id = ? and code = ?",
             (ontology_id, scope_object_code),
@@ -678,11 +811,22 @@ def _validate_mapping_status(status: str) -> None:
         raise ValueError(f"不支持的语义映射状态: {status}")
 
 
-def _append_review_note(evidence: str, note: str) -> str:
+def append_review_note(evidence: str, note: str) -> str:
+    """Append a review note without destroying structured value-mapping evidence."""
     if not note:
         return evidence
     if not evidence:
         return f"审核意见：{note}"
+    # Value-domain mappings keep sourceValue in JSON. Appending prose made them
+    # unreadable after derivation or any review carrying a note.
+    try:
+        structured = json.loads(evidence)
+    except (TypeError, ValueError):
+        structured = None
+    if isinstance(structured, dict):
+        notes = structured.get("reviewNotes", [])
+        structured["reviewNotes"] = [*(notes if isinstance(notes, list) else [notes]), note]
+        return json.dumps(structured, ensure_ascii=False)
     return f"{evidence}\n审核意见：{note}"
 
 
@@ -708,6 +852,112 @@ def _ontology_publication_summary(conn: Any, ontology_id: int) -> dict[str, Any]
     }
 
 
+def _copy_value_types(conn: Any, source_ontology_id: int, new_ontology_id: int) -> int:
+    if not table_exists(conn.raw(), "business_value_type"):
+        return 0
+    rows = conn.execute(
+        "select * from business_value_type where ontology_id = ? order by code",
+        (source_ontology_id,),
+    ).fetchall()
+    for row in rows:
+        conn.execute(
+            """
+            insert into business_value_type (
+                ontology_id, code, name, base_type, description, example_value,
+                enum_values, pattern, min_value, max_value, min_length, max_length, status
+            ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                new_ontology_id,
+                row["code"],
+                row["name"],
+                row["base_type"],
+                row["description"],
+                row["example_value"],
+                row["enum_values"],
+                row["pattern"],
+                row["min_value"],
+                row["max_value"],
+                row["min_length"],
+                row["max_length"],
+                row["status"],
+            ),
+        )
+    return len(rows)
+
+
+def _copy_metrics(conn: Any, source_ontology_id: int, new_ontology_id: int) -> int:
+    """Copy definitions but not certification.
+
+    A certified formula is evidence about the version it was reviewed in. Copying the badge
+    into a new version would let a derived model inherit a review it never had.
+    """
+    if not table_exists(conn, "business_metric"):
+        return 0
+    rows = conn.execute(
+        "select * from business_metric where ontology_id = ? order by code",
+        (source_ontology_id,),
+    ).fetchall()
+    for row in rows:
+        conn.execute(
+            """
+            insert into business_metric (
+                ontology_id, code, name, description, object_code, aggregation,
+                measure_attribute_code, dimensions, filter_expression, status,
+                certification_note, certified_by, certified_at, created_by, created_at, updated_at
+            ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', '', '', null, ?, current_timestamp, current_timestamp)
+            """,
+            (
+                new_ontology_id,
+                row["code"],
+                row["name"],
+                row["description"],
+                row["object_code"],
+                row["aggregation"],
+                row["measure_attribute_code"],
+                row["dimensions"],
+                row["filter_expression"],
+                row["created_by"] or "",
+            ),
+        )
+    return len(rows)
+
+
+def _copy_operation_types(conn: Any, source_ontology_id: int, new_ontology_id: int) -> int:
+    if not table_exists(conn, "business_operation"):
+        return 0
+    rows = conn.execute(
+        "select * from business_operation where ontology_id = ? order by code",
+        (source_ontology_id,),
+    ).fetchall()
+    for row in rows:
+        conn.execute(
+            """
+            insert into business_operation (
+                ontology_id, code, name, description, object_code, operation_type,
+                input_attributes, output_attributes, precondition_expression,
+                requires_review, review_role, enabled, created_by, created_at, updated_at
+            ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, current_timestamp, current_timestamp)
+            """,
+            (
+                new_ontology_id,
+                row["code"],
+                row["name"],
+                row["description"],
+                row["object_code"],
+                row["operation_type"],
+                row["input_attributes"],
+                row["output_attributes"],
+                row["precondition_expression"],
+                row["requires_review"],
+                row["review_role"],
+                row["enabled"],
+                row["created_by"] or "",
+            ),
+        )
+    return len(rows)
+
+
 def _copy_business_objects(
     conn: Any,
     source_ontology_id: int,
@@ -728,9 +978,9 @@ def _copy_business_objects(
         conn.execute(
             """
             insert into business_object (
-                ontology_id, code, name, description, source_table_id, status
+                ontology_id, code, name, description, source_table_id, resolver_spec, parent_object_code, status
             )
-            values (?, ?, ?, ?, ?, 'draft')
+            values (?, ?, ?, ?, ?, ?, ?, 'draft')
             """,
             (
                 new_ontology_id,
@@ -738,6 +988,8 @@ def _copy_business_objects(
                 business_object["name"],
                 business_object["description"],
                 business_object["source_table_id"],
+                business_object["resolver_spec"],
+                business_object["parent_object_code"],
             ),
         )
         new_object_id = last_insert_id(conn)
@@ -751,9 +1003,10 @@ def _copy_business_objects(
             conn.execute(
                 """
                 insert into business_attribute (
-                    object_id, code, name, data_type, required, source_column_id
+                    object_id, code, name, data_type, required, source_column_id, derived_expression, unit,
+                    value_type_code
                 )
-                values (?, ?, ?, ?, ?, ?)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     new_object_id,
@@ -762,6 +1015,9 @@ def _copy_business_objects(
                     attribute["data_type"],
                     attribute["required"],
                     attribute["source_column_id"],
+                    attribute["derived_expression"],
+                    attribute["unit"],
+                    dict(attribute).get("value_type_code") or "",
                 ),
             )
             attribute_id_map[attribute["id"]] = last_insert_id(conn)
@@ -772,7 +1028,7 @@ def _copy_business_relations(
     source_ontology_id: int,
     new_ontology_id: int,
     object_id_map: dict[int, int],
-) -> None:
+) -> int:
     relations = conn.execute(
         "select * from business_relation where ontology_id = ? order by id",
         (source_ontology_id,),
@@ -782,9 +1038,10 @@ def _copy_business_relations(
             """
             insert into business_relation (
                 ontology_id, source_object_id, target_object_id, code, name,
-                relation_type, source_foreign_key_id
+                relation_type, source_foreign_key_id, cardinality, relation_kind, optional,
+                inference_reason, junction_table, junction_source_column, junction_target_column
             )
-            values (?, ?, ?, ?, ?, ?, ?)
+            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 new_ontology_id,
@@ -794,8 +1051,16 @@ def _copy_business_relations(
                 relation["name"],
                 relation["relation_type"],
                 relation["source_foreign_key_id"],
+                relation["cardinality"],
+                relation["relation_kind"],
+                relation["optional"],
+                relation["inference_reason"],
+                relation["junction_table"],
+                relation["junction_source_column"],
+                relation["junction_target_column"],
             ),
         )
+    return len(relations)
 
 
 def _copy_semantic_mappings(
@@ -823,9 +1088,13 @@ def _copy_semantic_mappings(
                 new_ontology_id,
                 mapping["mapping_type"],
                 mapping["source_ref"],
-                _remap_mapping_target(mapping["target_ref"], object_id_map, attribute_id_map),
+                (
+                    _remap_mapping_target(mapping["target_ref"], object_id_map, attribute_id_map)
+                    if mapping["mapping_type"] in {MAPPING_TABLE_TO_OBJECT, MAPPING_COLUMN_TO_ATTRIBUTE}
+                    else mapping["target_ref"]
+                ),
                 mapping["confidence"],
-                _append_review_note(mapping["evidence"], f"由已发布版本 {source_version} 派生，需重新审核。"),
+                append_review_note(mapping["evidence"], f"由已发布版本 {source_version} 派生，需重新审核。"),
             ),
         )
     return len(mappings)
@@ -842,9 +1111,9 @@ def _copy_business_rules(conn: Any, source_ontology_id: int, new_ontology_id: in
             insert into business_rule (
                 ontology_id, code, name, rule_type, scope_object_code,
                 expression, severity, natural_language, status,
-                priority, category, effective_start, effective_end, depends_on
+                priority, category, effective_start, effective_end, depends_on, overrides
             )
-            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 new_ontology_id,
@@ -867,6 +1136,7 @@ def _copy_business_rules(conn: Any, source_ontology_id: int, new_ontology_id: in
                 _rule_column(rule, "effective_start", None),
                 _rule_column(rule, "effective_end", None),
                 _rule_column(rule, "depends_on", "[]"),
+                _rule_column(rule, "overrides", ""),
             ),
         )
     return len(rules)
@@ -985,12 +1255,105 @@ def _copy_workflows(conn: Any, source_ontology_id: int, new_ontology_id: int) ->
 
 
 def _remap_mapping_target(target_ref: str, object_id_map: dict[int, int], attribute_id_map: dict[int, int]) -> str:
-    remapped = target_ref
-    for old_id, new_id in object_id_map.items():
-        remapped = remapped.replace(f"business_object:{old_id}", f"business_object:{new_id}")
-    for old_id, new_id in attribute_id_map.items():
-        remapped = remapped.replace(f"attribute:{old_id}", f"attribute:{new_id}")
+    """Map complete reference components once; IDs are not string prefixes."""
+    match = re.fullmatch(r"business_object:(\d+)(?:\.attribute:(\d+))?", target_ref)
+    if match is None:
+        return target_ref
+    object_id = int(match.group(1))
+    remapped = f"business_object:{object_id_map.get(object_id, object_id)}"
+    if match.group(2) is not None:
+        attribute_id = int(match.group(2))
+        remapped += f".attribute:{attribute_id_map.get(attribute_id, attribute_id)}"
     return remapped
+
+
+def _copy_versioned_declarations(conn: Any, source_ontology_id: int, new_ontology_id: int) -> dict[str, int]:
+    """Copy flat declarations, retaining source bindings and shared role IDs.
+
+    Only policies scoped to the source version are selected. Global policies
+    (ontology_id=0) continue to apply globally and must not be duplicated.
+    """
+    counts: dict[str, int] = {}
+    dialect = dialect_of(conn)
+    for key, table, columns in _VERSIONED_DECLARATIONS:
+        counts[key] = 0
+        if not table_exists(conn, table):
+            continue
+        fields = ", ".join(quote_identifier(column, dialect) for column in columns)
+        rows = conn.execute(
+            f"select {fields} from {table} where ontology_id = ? order by id",
+            (source_ontology_id,),
+        ).fetchall()
+        for row in rows:
+            conn.execute(
+                f"insert into {table} (ontology_id, {fields}) values ({', '.join('?' for _ in range(len(columns) + 1))})",
+                (new_ontology_id, *(row[column] for column in columns)),
+            )
+        counts[key] = len(rows)
+    return counts
+
+
+def _copy_knowledge(conn: Any, source_ontology_id: int, new_ontology_id: int) -> dict[str, int]:
+    """Knowledge content and anchors are model assets; reviews retain their provenance.
+
+    Content and code anchors are unchanged, so confirmed and rejected entries keep
+    those decisions. New document/entry IDs make subsequent draft reviews independent.
+    The derivation audit records where the inherited approvals came from.
+    """
+    counts = {"knowledgeDocuments": 0, "knowledgeEntries": 0}
+    if not table_exists(conn, "knowledge_document"):
+        return counts
+    documents = conn.execute(
+        "select * from knowledge_document where ontology_id = ? order by id", (source_ontology_id,)
+    ).fetchall()
+    for document in documents:
+        conn.execute(
+            """
+            insert into knowledge_document (
+                ontology_id, title, source_name, content_hash, chunk_count, status, uploaded_by
+            ) values (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                new_ontology_id,
+                document["title"],
+                document["source_name"],
+                document["content_hash"],
+                document["chunk_count"],
+                document["status"],
+                document["uploaded_by"],
+            ),
+        )
+        new_document_id = last_insert_id(conn)
+        entries = conn.execute(
+            "select * from knowledge_entry where document_id = ? and ontology_id = ? order by ordinal, id",
+            (document["id"], source_ontology_id),
+        ).fetchall()
+        for entry in entries:
+            conn.execute(
+                """
+                insert into knowledge_entry (
+                    document_id, ontology_id, ordinal, citation, heading, content,
+                    object_code, rule_code, status, reviewer, reviewed_at, token_summary
+                ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    new_document_id,
+                    new_ontology_id,
+                    entry["ordinal"],
+                    entry["citation"],
+                    entry["heading"],
+                    entry["content"],
+                    entry["object_code"],
+                    entry["rule_code"],
+                    entry["status"],
+                    entry["reviewer"],
+                    entry["reviewed_at"],
+                    entry["token_summary"],
+                ),
+            )
+        counts["knowledgeDocuments"] += 1
+        counts["knowledgeEntries"] += len(entries)
+    return counts
 
 
 def _ontology_derivation_summary(

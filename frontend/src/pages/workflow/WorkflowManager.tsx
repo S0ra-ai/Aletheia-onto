@@ -1,14 +1,16 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Empty, Card, Table, Button, Modal, Form, Input, Select, Space, Tag, message, Popconfirm, Descriptions, Timeline } from 'antd';
+import { Empty, Card, Table, Button, Modal, Form, Input, Select, Space, Tag, message, Popconfirm, Descriptions, Timeline, Tooltip } from 'antd';
 import { PlusOutlined, DeleteOutlined, RightOutlined, HistoryOutlined } from '@ant-design/icons';
 import { ontologyApi, requestErrorMessage, workflowApi } from '../../api';
-import type { WorkflowDefinition, WorkflowHistoryItem } from '../../types';
+import type { Ontology, WorkflowDefinition, WorkflowHistoryItem } from '../../types';
 import { useT } from '../../i18n/locale';
+import { useIdParam } from '../../hooks/useIdParam';
 
 const WorkflowManager: React.FC = () => {
   const t = useT();
+  const [ontologyFilter] = useIdParam('ontology');
   const [workflows, setWorkflows] = useState<WorkflowDefinition[]>([]);
-  const [ontologies, setOntologies] = useState<Array<{ id: number; name: string; domain: string }>>([]);
+  const [ontologies, setOntologies] = useState<Ontology[]>([]);
   const [loading, setLoading] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
@@ -41,7 +43,7 @@ const WorkflowManager: React.FC = () => {
   const loadOntologies = useCallback(async () => {
     try {
       const items = await ontologyApi.list();
-      setOntologies(items.map((o: any) => ({ id: o.id, name: o.name, domain: o.domain || '' })));
+      setOntologies(items);
     } catch (error) {
       // Ignoring this left the object selector empty with nothing said, so "why can I not
       // pick an ontology" had no answer on screen.
@@ -161,6 +163,9 @@ const WorkflowManager: React.FC = () => {
     };
     return map[code] || '#666';
   };
+  const canEdit = (ontologyId: number) => ['draft', 'reviewing'].includes(
+    ontologies.find(item => item.id === ontologyId)?.status ?? '',
+  );
 
   const columns = [
     { title: 'ID', dataIndex: 'id', key: 'id', width: 60 },
@@ -179,19 +184,24 @@ const WorkflowManager: React.FC = () => {
           <Button size="small" onClick={() => showDetail(record)}>{t('workflow.details')}</Button>
           <Button size="small" icon={<RightOutlined />} onClick={() => showTransitionModal(record)}>{t('workflow.transition')}</Button>
           <Button size="small" icon={<HistoryOutlined />} onClick={() => { setHistoryWorkflow(record); setHistoryInstanceId(transitionInstanceId); void showHistory(record, transitionInstanceId); }}>{t('workflow.history')}</Button>
-          <Popconfirm title={t('workflow.deleteConfirm')} onConfirm={() => handleDelete(record.id)}>
-            <Button size="small" danger icon={<DeleteOutlined />} />
-          </Popconfirm>
+          <Tooltip title={canEdit(record.ontologyId) ? undefined : t('ontology.modelFrozenDetail')}>
+            <Popconfirm title={t('workflow.deleteConfirm')} disabled={!canEdit(record.ontologyId)} onConfirm={() => handleDelete(record.id)}>
+              <Button size="small" danger icon={<DeleteOutlined />} disabled={!canEdit(record.ontologyId)} aria-label={t('workflow.deleteConfirm')} />
+            </Popconfirm>
+          </Tooltip>
         </Space>
       ),
     },
   ];
+  const visibleWorkflows = ontologyFilter == null
+    ? workflows
+    : workflows.filter((workflow) => workflow.ontologyId === ontologyFilter);
 
   return (
     <div>
       <Card title={t('workflow.title')} extra={<Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>{t('workflow.createButton')}</Button>}>
         <Table
-          dataSource={workflows}
+          dataSource={visibleWorkflows}
           columns={columns}
           rowKey="id"
           loading={loading}
@@ -210,7 +220,7 @@ const WorkflowManager: React.FC = () => {
         <Form form={form} layout="vertical" onFinish={handleCreate}>
           <Form.Item name="ontologyId" label={t('workflow.ontology')} rules={[{ required: true }]}>
             <Select placeholder={t('workflow.selectOntology')}>
-              {ontologies.map(o => <Select.Option key={o.id} value={o.id}>{o.name} ({o.domain})</Select.Option>)}
+              {ontologies.map(o => <Select.Option key={o.id} value={o.id} disabled={!canEdit(o.id)}>{o.name} v{o.version}{canEdit(o.id) ? '' : ` — ${t('ontology.modelFrozenTitle')}`}</Select.Option>)}
             </Select>
           </Form.Item>
           <Form.Item name="objectCode" label={t('workflow.objectCodeLabel')} rules={[{ required: true }]}>

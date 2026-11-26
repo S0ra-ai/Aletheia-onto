@@ -37,6 +37,7 @@ from typing import Any, Iterable, Optional
 
 from .context import PlatformDb
 from .database import connect, last_insert_id
+from .model_lifecycle import require_editable_model
 from .pagination import resolve_page
 from .retrieval import tokenize
 from .schema import SchemaBundle
@@ -321,11 +322,7 @@ def ingest_document(
 
     digest = _content_hash(text)
     with connect(platform_db) as conn:
-        ontology = conn.execute("select id, status from ontology where id = ?", (ontology_id,)).fetchone()
-        if ontology is None:
-            raise ValueError(f"本体不存在: {ontology_id}")
-        if ontology["status"] == "published":
-            raise ValueError("已发布本体不可新增知识条目，请派生新版本。")
+        require_editable_model(conn, ontology_id, message="已发布本体不可新增知识条目，请派生新版本。")
 
         existing = conn.execute(
             "select id from knowledge_document where ontology_id = ? and content_hash = ?",
@@ -415,6 +412,12 @@ def review_knowledge_entry(
     if status not in {"confirmed", "rejected", "pending"}:
         raise ValueError(f"不支持的状态: {status}")
     with connect(platform_db) as conn:
+        entry = conn.execute("select * from knowledge_entry where id = ?", (entry_id,)).fetchone()
+        if entry is None:
+            raise ValueError(f"知识条目不存在: {entry_id}")
+        require_editable_model(conn, int(entry["ontology_id"]))
+        # Another review can have completed while this transaction waited for the
+        # model lock. Resolve omitted anchors from the row protected by that lock.
         entry = conn.execute("select * from knowledge_entry where id = ?", (entry_id,)).fetchone()
         if entry is None:
             raise ValueError(f"知识条目不存在: {entry_id}")

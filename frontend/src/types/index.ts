@@ -371,6 +371,13 @@ export interface OntologyDraftCreate {
 export interface BulkMappingReviewCreate {
   status: string;
   note?: string;
+  mappingIds?: number[];
+}
+
+export interface MappingReviewResult {
+  ontologyId: number;
+  status: string;
+  reviewedCount: number;
 }
 
 /**
@@ -411,6 +418,7 @@ export interface BusinessObject {
   name: string;
   description: string;
   sourceTable: string;
+  sourceTableId?: number;
 }
 
 /**
@@ -449,6 +457,10 @@ export interface BusinessAttribute {
   name: string;
   dataType: string;
   sourceColumn: string;
+  sourceColumnId?: number;
+  required?: boolean;
+  derived?: boolean;
+  valueTypeCode?: string;
   description: string;
 }
 
@@ -459,12 +471,88 @@ export interface BusinessRelation {
   type: string;
   name: string;
   sourceForeignKey: string;
+  code: string;
+  cardinality: string;
+  relationKind: string;
+  optional: boolean;
+}
+
+export type ModelElementKind = 'objects' | 'attributes' | 'relations';
+
+export interface ModelComparisonChange {
+  id: string;
+  kind: string;
+  identity: unknown[];
+  change: 'added' | 'removed' | 'modified';
+  fields: string[];
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
+}
+
+export interface ModelComparisonCounts {
+  added: number;
+  removed: number;
+  modified: number;
+  unchanged: number;
+}
+
+export interface ModelComparisonResult {
+  base: Pick<Ontology, 'id' | 'name' | 'domain' | 'version' | 'status'>;
+  target: Pick<Ontology, 'id' | 'name' | 'domain' | 'version' | 'status'>;
+  summary: { declarations: ModelComparisonCounts; reviews: ModelComparisonCounts };
+  reviews: boolean;
+  permissionsIncluded: boolean;
+  kinds: string[];
+  items: ModelComparisonChange[];
+  pagination: PageInfo;
+}
+
+export interface ModelCatalog {
+  tables: {
+    id: number;
+    name: string;
+    source: string;
+    primaryKey?: string;
+    columns: { id: number; name: string; dataType: string }[];
+  }[];
+  dataTypes: string[];
+  cardinalities: string[];
+  relationKinds: string[];
+}
+
+export interface AutoMatchMappingsResult {
+  ontologyId: number;
+  objectCode: string;
+  sourceTable: string;
+  created: number;
+  matched: Array<{ attributeCode: string; sourceColumn: string }>;
+  unmatchedAttributes: string[];
+}
+
+export interface ModelDeclarationInput {
+  code: string;
+  name: string;
+  description?: string;
+  sourceTableId?: number;
+  objectId?: number;
+  sourceColumnId?: number;
+  dataType?: string;
+  required?: boolean;
+  valueTypeCode?: string;
+  sourceObjectId?: number;
+  targetObjectId?: number;
+  cardinality?: string;
+  relationKind?: string;
+  optional?: boolean;
 }
 
 export interface OntologyDetail {
   ontology: Ontology;
   objects: BusinessObject[];
   attributes: BusinessAttribute[];
+  valueTypes?: ValueType[];
+  metrics?: Metric[];
+  operationTypes?: OperationType[];
   relations: BusinessRelation[];
   mappings: SemanticMapping[];
   rules: BusinessRule[];
@@ -476,6 +564,346 @@ export interface OntologyDetail {
    */
   discarded?: Record<string, number>;
   discardedSummary?: string;
+}
+
+export interface ValueType {
+  id: number;
+  ontologyId: number;
+  code: string;
+  name: string;
+  baseType: string;
+  description: string;
+  exampleValue: string;
+  enumValues: string[];
+  pattern: string;
+  minValue: number | null;
+  maxValue: number | null;
+  minLength: number | null;
+  maxLength: number | null;
+  status: 'active' | 'archived';
+  usageCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ValueTypeList {
+  items: ValueType[];
+  baseTypes: string[];
+}
+
+export interface ValueTypeInput {
+  code?: string;
+  name: string;
+  baseType: string;
+  description?: string;
+  exampleValue?: string;
+  enumValues?: string[];
+  pattern?: string;
+  minValue?: number | null;
+  maxValue?: number | null;
+  minLength?: number | null;
+  maxLength?: number | null;
+  status?: 'active' | 'archived';
+}
+
+export type MetricStatus = 'draft' | 'certified' | 'deprecated';
+
+/**
+ * One agreed way to compute a business number.
+ *
+ * `formula` is rendered by the server from the declaration, not typed by a user: the console
+ * and the generated SDK then show the same expression, and there is no second formatter that
+ * can drift from what is actually stored.
+ */
+export interface Metric {
+  id: number;
+  ontologyId: number;
+  code: string;
+  name: string;
+  description: string;
+  objectCode: string;
+  aggregation: string;
+  measureAttributeCode: string;
+  dimensions: string[];
+  filterExpression: string;
+  formula: string;
+  status: MetricStatus;
+  certificationNote: string;
+  certifiedBy: string;
+  certifiedAt: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MetricAttribute {
+  code: string;
+  name: string;
+  dataType: string;
+  unit: string;
+}
+
+export interface MetricObject {
+  code: string;
+  name: string;
+  attributes: MetricAttribute[];
+}
+
+export interface MetricList {
+  items: Metric[];
+  objects: MetricObject[];
+  aggregations: string[];
+  statuses: MetricStatus[];
+}
+
+export interface MetricInput {
+  code?: string;
+  name: string;
+  objectCode: string;
+  aggregation: string;
+  measureAttributeCode?: string;
+  dimensions?: string[];
+  filterExpression?: string;
+  description?: string;
+}
+
+
+export type BusinessOperationType = 'create' | 'update' | 'delete' | 'transition' | 'query' | 'action';
+
+export interface OperationType {
+  id: number;
+  ontologyId: number;
+  code: string;
+  name: string;
+  description: string;
+  objectCode: string;
+  operationType: BusinessOperationType;
+  inputAttributes: string[];
+  outputAttributes: string[];
+  preconditionExpression: string;
+  requiresReview: boolean;
+  reviewRole: string;
+  enabled: boolean;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OperationTypeList {
+  items: OperationType[];
+  objects: MetricObject[];
+  operationTypes: BusinessOperationType[];
+}
+
+export interface OperationTypeInput {
+  code?: string;
+  name: string;
+  objectCode: string;
+  operationType: BusinessOperationType;
+  description?: string;
+  inputAttributes?: string[];
+  outputAttributes?: string[];
+  preconditionExpression?: string;
+  requiresReview?: boolean;
+  reviewRole?: string;
+  enabled?: boolean;
+}
+
+export interface OperationTypeBindingApi {
+  id: number;
+  operationCode: string;
+  name: string;
+  method: string;
+  path: string;
+  semanticAction: string;
+}
+
+export interface OperationTypeBinding {
+  status: 'ready' | 'candidate' | 'review_required' | 'unbound' | 'ambiguous';
+  match: 'semantic_action' | 'operation_code' | 'none';
+  dataSourceId: number | null;
+  dataSourceName: string;
+  api: OperationTypeBindingApi | null;
+  gaps: string[];
+}
+
+export interface OperationTypeBindingItem extends OperationType {
+  binding: OperationTypeBinding;
+}
+
+export interface OperationTypeBindingList {
+  ontology: { id: number; name: string; version: string; status: string };
+  items: OperationTypeBindingItem[];
+  summary: {
+    operations: number;
+    ready: number;
+    candidate: number;
+    reviewRequired: number;
+    unbound: number;
+    ambiguous: number;
+  };
+}
+
+export interface OperationTypePreflightInput {
+  values: Record<string, unknown>;
+  instanceId?: string;
+}
+
+export interface OperationTypePreflightResult {
+  ontology: { id: number; name: string; version: string; status: string };
+  operation: OperationType;
+  objectCode: string;
+  instanceId: string;
+  instanceError: string;
+  inputValues: Record<string, unknown>;
+  missingInputs: string[];
+  unknownValues: string[];
+  precondition: string;
+  preconditionSatisfied: boolean;
+  preconditionError: string;
+  binding: OperationTypeBinding;
+  reviewRequired: boolean;
+  reviewRole: string;
+  executable: boolean;
+  gaps: string[];
+}
+
+export type AxiomKind =
+  | 'disjoint_types'
+  | 'irreflexive_relation'
+  | 'asymmetric_relation'
+  | 'functional_relation'
+  | 'required_attribute'
+  | 'disjoint_attributes';
+
+export interface OntologyAxiom {
+  code: string;
+  kind: AxiomKind;
+  subject: string;
+  object: string;
+  note: string;
+  summary: string;
+}
+
+export interface AxiomViolation {
+  code: string;
+  kind: string;
+  detail: string;
+}
+
+export interface AxiomList {
+  items: OntologyAxiom[];
+  satisfied: boolean;
+  violations: AxiomViolation[];
+  note: string;
+}
+
+export interface AxiomKindInfo {
+  kind: AxiomKind;
+  summary: string;
+  consequence: string;
+}
+
+export interface AxiomKindList {
+  items: AxiomKindInfo[];
+}
+
+export interface AxiomInput {
+  code: string;
+  kind: AxiomKind;
+  subject: string;
+  object?: string;
+  note?: string;
+}
+
+export interface ConstraintItem {
+  id: number;
+  source: 'rule' | 'axiom' | 'workflow';
+  code: string;
+  name: string;
+  objectCode: string;
+  kind: string;
+  expression: string;
+  severity: string;
+  status: string;
+  description: string;
+}
+
+export interface ConstraintList {
+  ontology: { id: number; name: string; version: string; status: string };
+  items: ConstraintItem[];
+  sources: Array<'rule' | 'axiom' | 'workflow'>;
+}
+
+export type AnalyticsChartType = 'kpi' | 'bar' | 'line' | 'table';
+
+export interface AnalyticsChartSpec {
+  type: AnalyticsChartType;
+  title: string;
+  x: string;
+  y: string;
+  series: string;
+  unit: string;
+  rows: Array<Record<string, unknown>>;
+}
+
+export interface AnalyticsQueryPlan {
+  source: 'metric' | 'inferred';
+  metricCode: string;
+  metricName: string;
+  objectCode: string;
+  objectName: string;
+  aggregation: string;
+  measureAttributeCode: string;
+  dimensions: string[];
+  filterExpression: string;
+  permissionFilterExpression: string;
+  sql: string;
+  parameters: unknown[];
+  dialect: string;
+  limit: number;
+  confidence: 'high' | 'medium' | 'low';
+  warnings: string[];
+  unit: string;
+  explanation: string[];
+}
+
+export interface AnalyticsQueryResult {
+  requiresClarification: boolean;
+  question: string;
+  plan: AnalyticsQueryPlan | null;
+  chart: AnalyticsChartSpec | null;
+  suggestions: string[];
+  error: string;
+  rows?: Array<Record<string, unknown>>;
+  rowCount?: number;
+  truncated?: boolean;
+  bookmark?: AnalyticsBookmark;
+}
+
+export interface AnalyticsQueryInput {
+  question: string;
+  metricCode?: string;
+  objectCode?: string;
+  aggregation?: string;
+  measureAttributeCode?: string;
+  dimensions?: string[];
+  limit?: number;
+  chartType?: AnalyticsChartType;
+}
+
+export interface AnalyticsBookmark {
+  id: number;
+  ontologyId: number;
+  name: string;
+  question: string;
+  metricCode: string;
+  chartType: AnalyticsChartType;
+  chartSpec: AnalyticsChartSpec;
+  queryPlan: AnalyticsQueryPlan;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 /**
@@ -493,6 +921,150 @@ export interface OntologyPublication {
   status: string;
   publishedAt?: string | null;
   mappingCounts?: Record<string, number>;
+}
+
+export interface OntologyBundleSource {
+  key: string;
+  name: string;
+  sourceType: string;
+  tables: string[];
+}
+
+export interface OntologyBundleCounts {
+  sources: number;
+  objects: number;
+  attributes: number;
+  relations: number;
+  rules: number;
+  mappings: number;
+}
+
+export interface OntologyBundleImportInput {
+  bundle: Record<string, unknown>;
+  version: string;
+  name?: string;
+  domain?: string;
+  sourceBindings: Record<string, number>;
+}
+
+export interface OntologyBundleImportResult {
+  ontologyId: number;
+  name: string;
+  domain: string;
+  version: string;
+  status: string;
+  counts: OntologyBundleCounts;
+  sourceBindings: Record<string, number>;
+  warnings: string[];
+}
+
+export interface ApiKey {
+  id: number;
+  name: string;
+  keyPrefix: string;
+  roleCode: string;
+  capabilities: string[];
+  status: 'active' | 'expired' | 'revoked';
+  createdBy: string;
+  createdAt: string;
+  expiresAt: string;
+  lastUsedAt: string | null;
+  revoked: boolean;
+}
+
+export interface ApiKeyCreated extends ApiKey {
+  key: string;
+}
+
+export interface ApiKeyCreate {
+  name: string;
+  roleCode: string;
+  expiresDays: number;
+}
+
+export interface ApiKeyList {
+  items: ApiKey[];
+  roles: string[];
+}
+
+export interface UserAccount {
+  id: number;
+  username: string;
+  displayName: string;
+  roleCode: string;
+  capabilities: string[];
+  status: 'active' | 'disabled';
+  createdAt: string | null;
+  lastLoginAt: string | null;
+}
+
+export interface UserList {
+  items: UserAccount[];
+  roles: string[];
+  pagination: PageInfo;
+}
+
+export interface UserCreate {
+  username: string;
+  password: string;
+  roleCode: string;
+  displayName?: string;
+}
+
+export interface UserPasswordReset {
+  newPassword: string;
+}
+
+export interface GlossaryTerm {
+  id: number;
+  objectCode: string;
+  objectName: string;
+  dataSourceId: number;
+  dataSourceName: string;
+  term: string;
+  kind: string;
+  weight: number;
+  status: 'active' | 'disabled';
+  note: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GlossaryObjectOption {
+  code: string;
+  name: string;
+  data_source_id: number | null;
+  data_source_name: string | null;
+}
+
+export interface GlossaryList {
+  items: GlossaryTerm[];
+  objects: GlossaryObjectOption[];
+  kinds: string[];
+  statuses: string[];
+}
+
+export interface GlossaryPreview {
+  query: string;
+  matched: boolean;
+  objectCode: string;
+  objectName: string;
+  matchedBy: '' | 'code' | 'name' | 'alias' | 'table';
+  matchedTerm: string;
+}
+
+export interface OntologyDerivation {
+  id: number;
+  name: string;
+  domain: string;
+  version: string;
+  status: 'draft';
+  sourceOntologyId: number;
+  objectCount: number;
+  mappingCount: number;
+  ruleCount: number;
+  copiedCounts: Record<string, number>;
 }
 
 export interface ReleaseReadinessGate {
@@ -858,9 +1430,17 @@ export interface NaturalLanguageQueryPayload {
   useModel?: boolean;
 }
 
+export type NLIntent =
+  | 'compliance_assessment'
+  | 'explain_instance'
+  | 'operation_preflight'
+  | 'decision_consistency'
+  | 'knowledge_overview'
+  | 'unknown';
+
 export interface NaturalLanguageQueryResult {
   question: string;
-  intent: 'compliance_assessment' | 'explain_instance' | 'operation_preflight' | 'decision_consistency' | 'unknown';
+  intent: NLIntent;
   answer: string;
   confidence: number;
   resolved: {
@@ -1069,7 +1649,7 @@ export interface AgentChatPayload {
 
 export interface AgentChatResult {
   answer: string;
-  intent: string;
+  intent: NLIntent;
   confidence: number;
   /** Set when the exchange was persisted; needed to attach feedback. */
   sessionId?: string;
@@ -1180,6 +1760,13 @@ export interface PermissionRole {
   description: string;
   isSystem: number;
   createdAt: string;
+  capabilities: string[];
+  editable: boolean;
+  userCount: number;
+  apiKeyCount: number;
+  ssoMappingCount: number;
+  policyCount: number;
+  toolAuthorizationCount: number;
 }
 
 export interface PermissionPolicy {

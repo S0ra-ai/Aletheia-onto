@@ -1,7 +1,8 @@
 import axios from 'axios';
 import { clearSession, getToken } from '../auth/session';
 import { appHref } from '../routing';
-import { translateNow } from '../i18n/translate';
+import { storedLocale, translateNow } from '../i18n/translate';
+import { labelIn, ONTOLOGY_STATUS } from '../i18n/labels';
 import { MESSAGES, type MessageKey } from '../i18n/messages';
 import type { AuthUser } from '../auth/session';
 import {
@@ -17,6 +18,12 @@ import {
   normalizeWorkflowInstance,
 } from './normalise';
 import type {
+  OntologyDerivation,
+  ModelComparisonResult,
+  ModelCatalog,
+  ModelDeclarationInput,
+  ModelElementKind,
+  AutoMatchMappingsResult,
   DataSource,
   DataSourceCreate,
   OnboardingRunCreate,
@@ -29,8 +36,16 @@ import type {
   SchemaDriftResult,
   SemanticCoverageResult,
   OperationBindingResult,
+  OperationTypeBindingList,
+  OperationTypePreflightInput,
+  OperationTypePreflightResult,
+  AxiomInput,
+  AxiomKindList,
+  AxiomList,
+  OntologyAxiom,
   OntologyDraftCreate,
   BulkMappingReviewCreate,
+  MappingReviewResult,
   BusinessRule,
   Ontology,
   PageInfo,
@@ -58,6 +73,32 @@ import type {
   ModelConfigUpdate,
   IndustryBlueprint,
   OntologyPublication,
+  OntologyBundleImportInput,
+  OntologyBundleImportResult,
+  ApiKey,
+  ApiKeyCreate,
+  ApiKeyCreated,
+  ApiKeyList,
+  UserAccount,
+  UserCreate,
+  UserList,
+  UserPasswordReset,
+  GlossaryList,
+  GlossaryTerm,
+  GlossaryPreview,
+  ValueType,
+  ValueTypeList,
+  ValueTypeInput,
+  Metric,
+  MetricList,
+  MetricInput,
+  AnalyticsQueryInput,
+  AnalyticsQueryResult,
+  AnalyticsBookmark,
+  OperationType,
+  OperationTypeList,
+  OperationTypeInput,
+  ConstraintList,
   OntologyReasoningChainResult,
   RuleWordImportResult,
   KnowledgeBase,
@@ -184,16 +225,28 @@ export class ApiError extends Error {
  * treats a missing placeholder as a miss and falls back -- the server's sentence, in the wrong
  * language, is better than a broken template.
  */
-function codedReason(payload: unknown): string {
-  const code = (payload as { code?: unknown })?.code;
+export function refusalText(code: unknown, facts: unknown): string {
   if (typeof code !== 'string' || !code) return '';
-  const facts = (payload as { facts?: unknown })?.facts;
   const key = `errors.api.${code}` as MessageKey;
   if (!(key in MESSAGES)) return '';
-  const text = translateNow(key, (facts ?? {}) as Record<string, string>);
+  const values = { ...((facts ?? {}) as Record<string, string | number>) };
+  if (
+    typeof values.status === 'string'
+    && (code === 'codegen_requires_published' || code === 'ontology_not_publishable')
+  ) {
+    values.status = labelIn(ONTOLOGY_STATUS, values.status, storedLocale());
+  }
+  const text = translateNow(key, values);
   // `translateNow` renders `⟦key⟧` for a key it cannot find; this checks the *other* failure,
   // an unfilled placeholder, which is the one a fact-name mismatch produces.
   return /\{\w+\}|⟦/.test(text) ? '' : text;
+}
+
+function codedReason(payload: unknown): string {
+  return refusalText(
+    (payload as { code?: unknown })?.code,
+    (payload as { facts?: unknown })?.facts,
+  );
 }
 
 /**
@@ -208,6 +261,16 @@ export function requestErrorMessage(error: unknown, fallback: string): string {
   return error instanceof ApiError && error.message ? error.message : fallback;
 }
 
+/** A failed attachment also arrives as a Blob; decode its JSON refusal if there is one. */
+export async function decodeErrorPayload(payload: unknown): Promise<unknown> {
+  if (!(payload instanceof Blob)) return payload;
+  try {
+    return JSON.parse(await payload.text()) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
 api.interceptors.request.use((config) => {
   const token = getToken();
   if (token) {
@@ -219,10 +282,11 @@ api.interceptors.request.use((config) => {
 
 api.interceptors.response.use(
   (response) => response,
-  (error) => {
+  async (error) => {
     const status = error?.response?.status;
-    const payload = error?.response?.data;
-    const detail = payload?.detail;
+    const payload = (await decodeErrorPayload(error?.response?.data)) as
+      { detail?: unknown } | undefined;
+    const detail = typeof payload?.detail === 'string' ? payload.detail : '';
     // The reader's language wins over the server's when the console can name the refusal.
     const named = codedReason(payload);
     if (status === 401) {
@@ -255,6 +319,24 @@ api.interceptors.response.use(
 );
 
 export const authApi = {
+  listApiKeys: async (): Promise<ApiKeyList> => {
+    const { data } = await api.get('/auth/api-keys');
+    return {
+      items: (data.items || []) as ApiKey[],
+      roles: (data.roles || []) as string[],
+    };
+  },
+
+  createApiKey: async (payload: ApiKeyCreate): Promise<ApiKeyCreated> => {
+    const { data } = await api.post('/auth/api-keys', payload);
+    return data as ApiKeyCreated;
+  },
+
+  revokeApiKey: async (keyId: number): Promise<ApiKey> => {
+    const { data } = await api.delete(`/auth/api-keys/${keyId}`);
+    return data as ApiKey;
+  },
+
   login: async (username: string, password: string): Promise<{ token: string; user: AuthUser }> => {
     const { data } = await api.post('/auth/login', { username, password });
     return { token: data.token, user: data.user as AuthUser };
@@ -274,22 +356,31 @@ export const authApi = {
     const { data } = await api.post('/auth/change-password', { currentPassword, newPassword });
     return data;
   },
-  listUsers: async (): Promise<{ items: unknown[]; roles: string[] }> => {
+  listUsers: async (): Promise<UserList> => {
     const { data } = await api.get('/auth/users');
-    return data;
+    return data as UserList;
   },
-  createUser: async (payload: {
-    username: string;
-    password: string;
-    roleCode: string;
-    displayName?: string;
-  }): Promise<unknown> => {
+  createUser: async (payload: UserCreate): Promise<UserAccount> => {
     const { data } = await api.post('/auth/users', payload);
+    return data as UserAccount;
+  },
+  setUserStatus: async (username: string, status: 'active' | 'disabled'): Promise<UserAccount> => {
+    const { data } = await api.patch(`/auth/users/${encodeURIComponent(username)}/status`, { status });
+    return data as UserAccount;
+  },
+  changeUserRole: async (username: string, roleCode: string): Promise<UserAccount> => {
+    const { data } = await api.patch(`/auth/users/${encodeURIComponent(username)}/role`, { roleCode });
+    return data as UserAccount;
+  },
+  deleteUser: async (username: string): Promise<{
+    deleted: boolean; username: string; revokedSessions: number;
+  }> => {
+    const { data } = await api.delete(`/auth/users/${encodeURIComponent(username)}`);
     return data;
   },
-  setUserStatus: async (username: string, status: 'active' | 'disabled'): Promise<unknown> => {
-    const { data } = await api.patch(`/auth/users/${encodeURIComponent(username)}/status`, { status });
-    return data;
+  resetUserPassword: async (username: string, payload: UserPasswordReset): Promise<{ success: boolean; message: string }> => {
+    const { data } = await api.post(`/auth/users/${encodeURIComponent(username)}/reset-password`, payload);
+    return data as { success: boolean; message: string };
   },
 };
 
@@ -439,6 +530,52 @@ export const onboardingApi = {
 
 // 本体 API
 export const ontologyApi = {
+  downloadTypescript: async (ontologyId: number): Promise<void> =>
+    downloadFile(`/ontologies/${ontologyId}/codegen/typescript`, `ontology-${ontologyId}.ts`),
+
+  downloadBundle: async (ontologyId: number, version: string): Promise<void> =>
+    downloadFile(`/ontologies/${ontologyId}/bundle`, `ontology-${ontologyId}-v${version}.model.json`),
+
+  importBundle: async (payload: OntologyBundleImportInput): Promise<OntologyBundleImportResult> => {
+    const { data } = await api.post('/ontologies/import-bundle', payload);
+    return data as OntologyBundleImportResult;
+  },
+
+  compare: async (
+    id: number, baseOntologyId: number, options: { reviews?: boolean; limit?: number; offset?: number } = {},
+  ): Promise<ModelComparisonResult> => {
+    const { data } = await api.get(`/ontologies/${id}/compare`, { params: { baseOntologyId, ...options } });
+    return data as ModelComparisonResult;
+  },
+
+  modelCatalog: async (id: number): Promise<ModelCatalog> => {
+    const { data } = await api.get(`/ontologies/${id}/model-catalog`);
+    return data as ModelCatalog;
+  },
+
+  saveModelElement: async (
+    id: number, kind: ModelElementKind, payload: ModelDeclarationInput, elementId?: number,
+  ): Promise<OntologyDetail> => {
+    const path = `/ontologies/${id}/${kind}`;
+    const { data } = elementId == null
+      ? await api.post(path, payload)
+      : await api.put(`${path}/${elementId}`, payload);
+    return data as OntologyDetail;
+  },
+
+  autoMatchObjectMappings: async (id: number, objectCode: string): Promise<AutoMatchMappingsResult> => {
+    const { data } = await api.post(
+      `/ontologies/${id}/objects/${encodeURIComponent(objectCode)}/auto-match-mappings`,
+      {},
+    );
+    return data as AutoMatchMappingsResult;
+  },
+
+  deleteModelElement: async (id: number, kind: ModelElementKind, elementId: number): Promise<OntologyDetail> => {
+    const { data } = await api.delete(`/ontologies/${id}/${kind}/${elementId}`);
+    return data as OntologyDetail;
+  },
+
   list: async (options: { limit?: number; offset?: number } = {}): Promise<Ontology[]> => {
     const params: Record<string, number> = {};
     if (options.limit != null) {
@@ -463,6 +600,183 @@ export const ontologyApi = {
   getReleaseReadiness: async (id: number): Promise<ReleaseReadinessResult> => {
     const { data } = await api.get(`/ontologies/${id}/release-readiness`);
     return data as ReleaseReadinessResult;
+  },
+
+  getGlossary: async (id: number, options: { objectCode?: string; status?: string } = {}): Promise<GlossaryList> => {
+    const { data } = await api.get(`/ontologies/${id}/glossary`, { params: options });
+    return data as GlossaryList;
+  },
+
+  createGlossaryTerm: async (id: number, payload: {
+    objectCode: string; term: string; kind: string; weight: number; status: string; note?: string;
+  }): Promise<GlossaryTerm> => {
+    const { data } = await api.post(`/ontologies/${id}/glossary`, payload);
+    return data as GlossaryTerm;
+  },
+
+  updateGlossaryTerm: async (id: number, termId: number, payload: {
+    term?: string; kind?: string; weight?: number; status?: string; note?: string;
+  }): Promise<GlossaryTerm> => {
+    const { data } = await api.put(`/ontologies/${id}/glossary/${termId}`, payload);
+    return data as GlossaryTerm;
+  },
+
+  deleteGlossaryTerm: async (id: number, termId: number): Promise<{ deleted: boolean }> => {
+    const { data } = await api.delete(`/ontologies/${id}/glossary/${termId}`);
+    return data as { deleted: boolean };
+  },
+
+  previewGlossary: async (id: number, q: string): Promise<GlossaryPreview> => {
+    const { data } = await api.get(`/ontologies/${id}/glossary/preview`, { params: { q } });
+    return data as GlossaryPreview;
+  },
+
+  listValueTypes: async (id: number): Promise<ValueTypeList> => {
+    const { data } = await api.get(`/ontologies/${id}/value-types`);
+    return data as ValueTypeList;
+  },
+
+  createValueType: async (id: number, payload: ValueTypeInput): Promise<ValueType> => {
+    const { data } = await api.post(`/ontologies/${id}/value-types`, payload);
+    return data as ValueType;
+  },
+
+  updateValueType: async (id: number, valueTypeId: number, payload: ValueTypeInput): Promise<ValueType> => {
+    const { data } = await api.put(`/ontologies/${id}/value-types/${valueTypeId}`, payload);
+    return data as ValueType;
+  },
+
+  deleteValueType: async (id: number, valueTypeId: number): Promise<{ deleted: boolean }> => {
+    const { data } = await api.delete(`/ontologies/${id}/value-types/${valueTypeId}`);
+    return data as { deleted: boolean };
+  },
+
+  listMetrics: async (id: number, options: { objectCode?: string; status?: string } = {}): Promise<MetricList> => {
+    const { data } = await api.get(`/ontologies/${id}/metrics`, { params: options });
+    return data as MetricList;
+  },
+
+  createMetric: async (id: number, payload: MetricInput): Promise<Metric> => {
+    const { data } = await api.post(`/ontologies/${id}/metrics`, payload);
+    return data as Metric;
+  },
+
+  updateMetric: async (id: number, metricId: number, payload: MetricInput): Promise<Metric> => {
+    const { data } = await api.put(`/ontologies/${id}/metrics/${metricId}`, payload);
+    return data as Metric;
+  },
+
+  deleteMetric: async (id: number, metricId: number): Promise<{ deleted: boolean }> => {
+    const { data } = await api.delete(`/ontologies/${id}/metrics/${metricId}`);
+    return data as { deleted: boolean };
+  },
+
+  certifyMetric: async (id: number, metricId: number, note = ''): Promise<Metric> => {
+    const { data } = await api.post(`/ontologies/${id}/metrics/${metricId}/certify`, { note });
+    return data as Metric;
+  },
+
+  deprecateMetric: async (id: number, metricId: number, note = ''): Promise<Metric> => {
+    const { data } = await api.post(`/ontologies/${id}/metrics/${metricId}/deprecate`, { note });
+    return data as Metric;
+  },
+
+  restoreMetric: async (id: number, metricId: number, note = ''): Promise<Metric> => {
+    const { data } = await api.post(`/ontologies/${id}/metrics/${metricId}/restore`, { note });
+    return data as Metric;
+  },
+
+
+  listOperationTypes: async (id: number): Promise<OperationTypeList> => {
+    const { data } = await api.get(`/ontologies/${id}/operation-types`);
+    return data as OperationTypeList;
+  },
+
+  createOperationType: async (id: number, payload: OperationTypeInput): Promise<OperationType> => {
+    const { data } = await api.post(`/ontologies/${id}/operation-types`, payload);
+    return data as OperationType;
+  },
+
+  updateOperationType: async (id: number, operationId: number, payload: OperationTypeInput): Promise<OperationType> => {
+    const { data } = await api.put(`/ontologies/${id}/operation-types/${operationId}`, payload);
+    return data as OperationType;
+  },
+
+  deleteOperationType: async (id: number, operationId: number): Promise<{ deleted: boolean }> => {
+    const { data } = await api.delete(`/ontologies/${id}/operation-types/${operationId}`);
+    return data as { deleted: boolean };
+  },
+
+  listOperationBindings: async (id: number): Promise<OperationTypeBindingList> => {
+    const { data } = await api.get(`/ontologies/${id}/operation-bindings`);
+    return data as OperationTypeBindingList;
+  },
+
+  preflightOperationType: async (
+    id: number,
+    operationId: number,
+    payload: OperationTypePreflightInput,
+  ): Promise<OperationTypePreflightResult> => {
+    const { data } = await api.post(`/ontologies/${id}/operation-types/${operationId}/preflight`, payload);
+    return data as OperationTypePreflightResult;
+  },
+
+  axiomKinds: async (): Promise<AxiomKindList> => {
+    const { data } = await api.get('/axiom-kinds');
+    return data as AxiomKindList;
+  },
+
+  listAxioms: async (id: number): Promise<AxiomList> => {
+    const { data } = await api.get(`/ontologies/${id}/axioms`);
+    return data as AxiomList;
+  },
+
+  declareAxiom: async (id: number, payload: AxiomInput): Promise<OntologyAxiom> => {
+    const { data } = await api.put(`/ontologies/${id}/axioms`, payload);
+    return data as OntologyAxiom;
+  },
+
+  deleteAxiom: async (id: number, code: string): Promise<{ deleted: boolean }> => {
+    const { data } = await api.delete(`/ontologies/${id}/axioms/${encodeURIComponent(code)}`);
+    return data as { deleted: boolean };
+  },
+
+  listConstraints: async (id: number): Promise<ConstraintList> => {
+    const { data } = await api.get(`/ontologies/${id}/constraints`);
+    return data as ConstraintList;
+  },
+
+  planAnalytics: async (id: number, payload: AnalyticsQueryInput): Promise<AnalyticsQueryResult> => {
+    const { data } = await api.post(`/ontologies/${id}/analytics/plan`, payload);
+    return data as AnalyticsQueryResult;
+  },
+
+  queryAnalytics: async (id: number, payload: AnalyticsQueryInput): Promise<AnalyticsQueryResult> => {
+    const { data } = await api.post(`/ontologies/${id}/analytics/query`, payload);
+    return data as AnalyticsQueryResult;
+  },
+
+  listAnalyticsBookmarks: async (id: number): Promise<AnalyticsBookmark[]> => {
+    const { data } = await api.get(`/ontologies/${id}/analytics/bookmarks`);
+    return (data.items ?? data) as AnalyticsBookmark[];
+  },
+
+  saveAnalyticsBookmark: async (
+    id: number,
+    payload: { name: string; question: string; metricCode?: string; chartType?: string; limit?: number },
+  ): Promise<AnalyticsBookmark> => {
+    const { data } = await api.post(`/ontologies/${id}/analytics/bookmarks`, payload);
+    return data as AnalyticsBookmark;
+  },
+
+  runAnalyticsBookmark: async (id: number, bookmarkId: number): Promise<AnalyticsQueryResult> => {
+    const { data } = await api.post(`/ontologies/${id}/analytics/bookmarks/${bookmarkId}/run`);
+    return data as AnalyticsQueryResult;
+  },
+
+  deleteAnalyticsBookmark: async (id: number, bookmarkId: number): Promise<{ deleted: boolean }> => {
+    const { data } = await api.delete(`/ontologies/${id}/analytics/bookmarks/${bookmarkId}`);
+    return data as { deleted: boolean };
   },
 
   createDraft: async (payload: OntologyDraftCreate): Promise<OntologyDetail> => {
@@ -496,11 +810,11 @@ export const ontologyApi = {
   },
 
   /**
-   * Bulk-review every pending mapping of an ontology.
+   * Review an explicit pending selection, or every pending mapping when IDs are omitted.
    *
    * No `reviewer` argument, for the same reason `publish` has no `publisher`: the server
-   * credits the authenticated principal, and its request model declares `status` and `note`
-   * only. A `reviewer` sent from here was dropped on the floor while looking like it decided
+   * credits the authenticated principal. A `reviewer` sent from here was dropped
+   * on the floor while looking like it decided
    * who the audit recorded.
    *
    * `note` is a *reviewer's* note and is persisted into `semantic_mapping.evidence`. The
@@ -509,9 +823,9 @@ export const ontologyApi = {
    * afterwards can reach it -- the provenance is already recorded structurally in
    * `audit_log` (`action`, `count`, `status`).
    */
-  reviewMappings: async (ontologyId: number, payload: BulkMappingReviewCreate): Promise<any> => {
+  reviewMappings: async (ontologyId: number, payload: BulkMappingReviewCreate): Promise<MappingReviewResult> => {
     const { data } = await api.post(`/ontologies/${ontologyId}/mappings/review`, payload);
-    return data;
+    return data as MappingReviewResult;
   },
 
   /**
@@ -529,9 +843,9 @@ export const ontologyApi = {
    * `version` alone and the server credits the authenticated caller, so the `actor` this
    * used to send was dropped without an error.
    */
-  derive: async (ontologyId: number, version: string): Promise<any> => {
+  derive: async (ontologyId: number, version: string): Promise<OntologyDerivation> => {
     const { data } = await api.post(`/ontologies/${ontologyId}/derive`, { version });
-    return data;
+    return data as OntologyDerivation;
   },
 
   getRules: async (
@@ -1008,10 +1322,27 @@ export const permissionApi = {
   },
 
   createRole: async (payload: {
-    code: string; name: string; description?: string; isSystem?: boolean;
+    code: string; name: string; description?: string; isSystem?: boolean; capabilities?: string[];
   }): Promise<PermissionRole> => {
     const { data } = await api.post('/permissions/roles', payload);
-    return data as PermissionRole;
+    return normalizeRole(data);
+  },
+
+  updateRoleCapabilities: async (roleId: number, capabilities: string[]): Promise<PermissionRole> => {
+    const { data } = await api.put(`/permissions/roles/${roleId}/capabilities`, { capabilities });
+    return normalizeRole(data);
+  },
+
+  updateRole: async (roleId: number, payload: {
+    name: string; description?: string; capabilities: string[];
+  }): Promise<PermissionRole> => {
+    const { data } = await api.put(`/permissions/roles/${roleId}`, payload);
+    return normalizeRole(data);
+  },
+
+  deleteRole: async (roleId: number): Promise<{ deleted: boolean; roleCode: string }> => {
+    const { data } = await api.delete(`/permissions/roles/${roleId}`);
+    return data as { deleted: boolean; roleCode: string };
   },
 
   getPolicies: async (roleId?: number): Promise<PermissionPolicy[]> => {

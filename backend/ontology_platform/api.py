@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Requ
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.routing import APIRoute
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt
 
 from . import error_codes
 from .access_policy import (
@@ -34,6 +34,7 @@ from .credentials import redact_connection_uri
 from .database import DEFAULT_PLATFORM_DB, configure_platform_db, connect, get_platform_config, initialize_platform_db
 from .frontend_runtime import frontend_assets, frontend_index
 from .governance import (
+    MappingReviewError,
     bulk_review_semantic_mappings,
     delete_business_rule,
     derive_ontology_version,
@@ -64,13 +65,18 @@ from .rate_limiter import RateLimitMiddleware
 from .release_readiness import assess_ontology_release_readiness
 from .request_logger import request_logging_middleware, unhandled_exception_response
 from .routers import (
+    analytics_router,
     auth_router,
     data_source_router,
+    glossary_router,
     knowledge_router,
     metamodel_router,
+    metric_router,
     model_governance_router,
+    operation_router,
     semantic_router,
     tenancy_router,
+    value_type_router,
     workflow_permission_router,
 )
 from .sample_data import (
@@ -328,6 +334,7 @@ class MappingReviewCreate(BaseModel):
 class BulkMappingReviewCreate(BaseModel):
     status: str
     note: str = ""
+    mappingIds: Optional[list[StrictInt]] = Field(default=None, min_length=1, max_length=200)
 
 
 class OntologyPublishCreate(BaseModel):
@@ -559,8 +566,15 @@ def review_ontology_mappings(
 ) -> dict[str, object]:
     try:
         return bulk_review_semantic_mappings(
-            DEFAULT_PLATFORM_DB, ontology_id, payload.status, principal.actor, payload.note
+            DEFAULT_PLATFORM_DB,
+            ontology_id,
+            payload.status,
+            principal.actor,
+            payload.note,
+            mapping_ids=payload.mappingIds,
         )
+    except MappingReviewError as error:
+        raise HTTPException(status_code=error.status, detail=str(error)) from error
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
 
@@ -815,12 +829,17 @@ def metrics_endpoint() -> Response:
 ROUTERS: tuple[APIRouter, ...] = (
     core_router,
     auth_router,
+    analytics_router,
+    glossary_router,
     semantic_router,
     data_source_router,
     knowledge_router,
+    metric_router,
     metamodel_router,
     model_governance_router,
+    operation_router,
     tenancy_router,
+    value_type_router,
     workflow_permission_router,
 )
 

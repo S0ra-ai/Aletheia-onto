@@ -4,10 +4,11 @@
 // suite is pure. This one renders components, so it asks for the DOM it needs.
 import React from 'react';
 import { describe, expect, it, vi, afterEach } from 'vitest';
-import { render, cleanup, waitFor } from '@testing-library/react';
+import { fireEvent, render, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
 import { LocaleProvider } from '../i18n/locale';
+import { authApi, permissionApi } from '../api';
 import MappingList from '../pages/mapping/MappingList';
 import RuleList from '../pages/rules/RuleList';
 import OntologyList from '../pages/ontology/OntologyList';
@@ -18,6 +19,7 @@ import WorkflowManager from '../pages/workflow/WorkflowManager';
 import BackupManager from '../pages/backup/BackupManager';
 import TenancyManager from '../pages/tenancy/TenancyManager';
 import OntologyDetail from '../pages/ontology/OntologyDetail';
+import ObjectTypeDetail from '../pages/ontology/ObjectTypeDetail';
 import KnowledgeBase from '../pages/knowledge/KnowledgeBase';
 import FeedbackConsole from '../pages/feedback/FeedbackConsole';
 import AuditReportPanel from '../pages/governance/AuditReportPanel';
@@ -55,7 +57,12 @@ import ObjectBrowser from '../pages/objects/ObjectBrowser';
  */
 const WIRE_MAPPINGS = [
   {
+    id: 1,
     mappingType: 'column_to_attribute',
+    sourceRef: 'contract.credit_status',
+    targetRef: 'contract.creditStatus',
+    evidence: 'Schema match',
+    reviewedAt: null,
     sourceTable: 'contract',
     sourceColumn: 'credit_status',
     targetObjectCode: 'contract',
@@ -65,7 +72,12 @@ const WIRE_MAPPINGS = [
     reviewer: '',
   },
   {
+    id: 2,
     mappingType: 'table_to_object',
+    sourceRef: 'party',
+    targetRef: 'party',
+    evidence: 'Schema and review match',
+    reviewedAt: '2026-10-30 09:00:00',
     sourceTable: 'party',
     sourceColumn: '',
     targetObjectCode: 'party',
@@ -98,6 +110,17 @@ const WIRE_RULES = [
     severity: 'warning',
     naturalLanguage: '金额超过一百万需人工复核。',
     status: 'draft',
+  },
+  {
+    id: 3,
+    code: 'legacy_control',
+    name: '旧版控制',
+    ruleType: 'validation',
+    scopeObjectCode: 'contract',
+    expression: 'amount < 9999999',
+    severity: 'info',
+    naturalLanguage: '旧版遗留控制，当前停用。',
+    status: 'disabled',
   },
 ];
 
@@ -333,8 +356,289 @@ const WIRE_ROLES = [
     description: '平台内置，不可删除',
     is_system: 1,
     created_at: '2026-01-01',
+    capabilities: ['platform:read', 'platform:write', 'platform:admin'],
+    editable: false,
+    userCount: 1,
+    apiKeyCount: 0,
+    ssoMappingCount: 0,
+    policyCount: 2,
+    toolAuthorizationCount: 0,
+  },
+  {
+    id: 2,
+    code: 'contract_reviewer',
+    name: '合同复核员',
+    description: '可读合同并执行治理审核',
+    is_system: 0,
+    created_at: '2026-02-01',
+    capabilities: ['platform:read', 'governance:review'],
+    editable: true,
+    userCount: 0,
+    apiKeyCount: 0,
+    ssoMappingCount: 0,
+    policyCount: 1,
+    toolAuthorizationCount: 0,
   },
 ];
+
+const WIRE_CREATED_ROLE = {
+  id: 3,
+  code: 'audit_reader',
+  name: '审计读者',
+  description: '',
+  is_system: 0,
+  created_at: '2026-03-01',
+  capabilities: ['platform:read'],
+  editable: true,
+  userCount: 0,
+  apiKeyCount: 0,
+  ssoMappingCount: 0,
+  policyCount: 0,
+  toolAuthorizationCount: 0,
+};
+
+const WIRE_API_KEYS = [
+  {
+    id: 1,
+    name: 'ci-release',
+    keyPrefix: 'alh_release1',
+    roleCode: 'ontology_engineer',
+    capabilities: ['platform:read', 'platform:write', 'governance:publish'],
+    status: 'active',
+    createdBy: 'admin',
+    createdAt: '2026-01-02 09:00:00',
+    expiresAt: '2027-01-02 09:00:00',
+    lastUsedAt: null,
+    revoked: false,
+  },
+  {
+    id: 2,
+    name: 'legacy-sync',
+    keyPrefix: 'alh_legacy12',
+    roleCode: 'analyst',
+    capabilities: ['platform:read'],
+    status: 'revoked',
+    createdBy: 'admin',
+    createdAt: '2025-01-02 09:00:00',
+    expiresAt: '2026-01-02 09:00:00',
+    lastUsedAt: '2025-09-01 08:00:00',
+    revoked: true,
+  },
+];
+
+const WIRE_USERS = [
+  {
+    id: 1,
+    username: 'admin',
+    displayName: '平台管理员',
+    roleCode: 'admin',
+    capabilities: ['platform:admin'],
+    status: 'active',
+    createdAt: '2026-01-01 08:00:00',
+    lastLoginAt: '2026-02-01 09:00:00',
+  },
+  {
+    id: 2,
+    username: 'retired-analyst',
+    displayName: '离职分析员',
+    roleCode: 'analyst',
+    capabilities: ['platform:read'],
+    status: 'disabled',
+    createdAt: '2026-01-02 08:00:00',
+    lastLoginAt: null,
+  },
+];
+
+const WIRE_GLOSSARY = {
+  items: [
+    {
+      id: 1,
+      objectCode: 'contract',
+      objectName: '合同',
+      dataSourceId: 1,
+      dataSourceName: '客户系统',
+      term: '契约',
+      kind: 'synonym',
+      weight: 200,
+      status: 'active',
+      note: '销售团队常用',
+      createdBy: 'admin',
+      createdAt: '2026-03-01 09:00:00',
+      updatedAt: '2026-03-01 09:00:00',
+    },
+  ],
+  objects: [
+    { code: 'contract', name: '合同', data_source_id: 1, data_source_name: '客户系统' },
+  ],
+  kinds: ['synonym', 'abbreviation', 'legacy', 'alias', 'english', 'pinyin', 'misspelling'],
+  statuses: ['active', 'disabled'],
+};
+
+const WIRE_GLOSSARY_PREVIEW = {
+  query: '这份契约什么时候到期？',
+  matched: true,
+  objectCode: 'contract',
+  objectName: '合同',
+  matchedBy: 'alias',
+  matchedTerm: '契约',
+};
+
+const WIRE_VALUE_TYPES = [
+  {
+    id: 1,
+    ontologyId: 1,
+    code: 'ContractStatus',
+    name: '合同状态',
+    baseType: 'string',
+    description: '合同生命周期',
+    exampleValue: 'active',
+    enumValues: ['draft', 'active'],
+    pattern: '',
+    minValue: null,
+    maxValue: null,
+    minLength: null,
+    maxLength: null,
+    status: 'active',
+    usageCount: 1,
+    createdAt: '2026-03-01 09:00:00',
+    updatedAt: '2026-03-01 09:00:00',
+  },
+];
+
+const WIRE_METRICS = [
+  {
+    id: 1,
+    ontologyId: 1,
+    code: 'ActiveContractAmount',
+    name: '有效合同金额',
+    description: '已生效合同的金额合计',
+    objectCode: 'contract',
+    aggregation: 'sum',
+    measureAttributeCode: 'amount',
+    dimensions: ['status'],
+    filterExpression: "status == 'active'",
+    formula: "SUM(contract.amount) BY contract.status WHERE status == 'active'",
+    status: 'certified',
+    certificationNote: '财务口径已确认',
+    certifiedBy: 'finance',
+    certifiedAt: '2026-03-02 09:00:00',
+    createdBy: 'admin',
+    createdAt: '2026-03-01 09:00:00',
+    updatedAt: '2026-03-02 09:00:00',
+  },
+  {
+    id: 2,
+    ontologyId: 1,
+    code: 'ContractCount',
+    name: '合同数量',
+    description: '',
+    objectCode: 'contract',
+    aggregation: 'count',
+    measureAttributeCode: '',
+    dimensions: [],
+    filterExpression: '',
+    formula: 'COUNT(*)',
+    status: 'draft',
+    certificationNote: '',
+    certifiedBy: '',
+    certifiedAt: '',
+    createdBy: 'admin',
+    createdAt: '2026-03-01 09:00:00',
+    updatedAt: '2026-03-01 09:00:00',
+  },
+];
+
+const WIRE_OPERATION_TYPES = {
+  items: [
+    {
+      id: 1,
+      ontologyId: 1,
+      code: 'SubmitContract',
+      name: '提交合同审批',
+      description: '提交后进入审批流',
+      objectCode: 'contract',
+      operationType: 'action',
+      inputAttributes: ['amount'],
+      outputAttributes: ['status'],
+      preconditionExpression: 'amount > 0',
+      requiresReview: true,
+      reviewRole: 'business_expert',
+      enabled: true,
+      createdBy: 'admin',
+      createdAt: '2026-03-01 09:00:00',
+      updatedAt: '2026-03-02 09:00:00',
+    },
+  ],
+  objects: [
+    { code: 'contract', name: '合同', attributes: [
+      { code: 'amount', name: '金额', dataType: 'number', unit: '元' },
+      { code: 'status', name: '状态', dataType: 'text', unit: '' },
+    ] },
+  ],
+  operationTypes: ['create', 'update', 'delete', 'transition', 'query', 'action'],
+};
+
+const WIRE_CONSTRAINTS = {
+  ontology: { id: 1, name: '合同管理本体', version: '0.1.0', status: 'draft' },
+  sources: ['rule', 'axiom', 'workflow'],
+  items: [
+    {
+      id: 1,
+      source: 'rule',
+      code: 'positive_amount',
+      name: '金额必须为正',
+      objectCode: 'contract',
+      kind: 'validation',
+      expression: 'amount > 0',
+      severity: 'blocking',
+      status: 'published',
+      description: '合同金额必须大于零。',
+    },
+    {
+      id: 2,
+      source: 'axiom',
+      code: 'amount_required',
+      name: 'amount_required',
+      objectCode: 'contract.amount',
+      kind: 'required_attribute',
+      expression: 'contract.amount',
+      severity: 'blocking',
+      status: 'published',
+      description: '金额必填',
+    },
+  ],
+};
+
+const WIRE_AXIOMS = {
+  items: [
+    {
+      code: 'contract_customer_disjoint',
+      kind: 'disjoint_types',
+      subject: 'contract',
+      object: 'customer',
+      note: '合同与客户不共享实例',
+      summary: '两个类型不共享实例',
+    },
+  ],
+  satisfied: true,
+  violations: [],
+  note: '公理描述模型本身',
+};
+
+const WIRE_CREATED_API_KEY = {
+  id: 3,
+  name: 'release-bot',
+  keyPrefix: 'alh_release3',
+  roleCode: 'analyst',
+  capabilities: ['platform:read'],
+  status: 'active',
+  createdBy: 'admin',
+  createdAt: '2026-01-03 09:00:00',
+  expiresAt: '2027-01-03 09:00:00',
+  lastUsedAt: null,
+  revoked: false,
+  key: 'alh_this-is-the-only-visible-full-secret-value',
+};
 
 /**
  * Wire spelling, run through the real `normalizePolicy` by the mock below.
@@ -404,8 +708,90 @@ vi.mock('../api', async () => {
       eventTypes: vi.fn(async () => WIRE_EVENT_TYPES),
       get: vi.fn(async () => WIRE_ONTOLOGY_DETAIL),
       getReleaseReadiness: vi.fn(async () => WIRE_RELEASE_READINESS),
+      modelCatalog: vi.fn(async () => ({
+        tables: [{
+          id: 10,
+          name: 'contract',
+          source: '合同库',
+          primaryKey: 'id',
+          columns: [
+            { id: 101, name: 'amount', dataType: 'number' },
+            { id: 102, name: 'credit_status', dataType: 'string' },
+          ],
+        }],
+        dataTypes: ['text', 'number', 'string'],
+        cardinalities: ['many_to_one'],
+        relationKinds: ['association'],
+      })),
+      autoMatchObjectMappings: vi.fn(async () => ({
+        ontologyId: 1,
+        objectCode: 'contract',
+        sourceTable: 'contract',
+        created: 0,
+        matched: [],
+        unmatchedAttributes: [],
+      })),
       getMappings: vi.fn(async () => page(WIRE_MAPPINGS)),
       getRules: vi.fn(async () => page(WIRE_RULES)),
+      getGlossary: vi.fn(async () => WIRE_GLOSSARY),
+      previewGlossary: vi.fn(async () => WIRE_GLOSSARY_PREVIEW),
+      createGlossaryTerm: vi.fn(async () => WIRE_GLOSSARY.items[0]),
+      updateGlossaryTerm: vi.fn(async () => WIRE_GLOSSARY.items[0]),
+      deleteGlossaryTerm: vi.fn(async () => ({ deleted: true })),
+      listValueTypes: vi.fn(async () => ({ items: WIRE_VALUE_TYPES, baseTypes: ['string', 'text', 'integer', 'number', 'boolean', 'date', 'datetime'] })),
+      createValueType: vi.fn(async () => WIRE_VALUE_TYPES[0]),
+      updateValueType: vi.fn(async () => WIRE_VALUE_TYPES[0]),
+      deleteValueType: vi.fn(async () => ({ deleted: true })),
+      listMetrics: vi.fn(async () => ({
+        items: WIRE_METRICS,
+        objects: [
+          {
+            code: 'contract',
+            name: '合同',
+            attributes: [
+              { code: 'amount', name: '金额', dataType: 'number', unit: '元' },
+              { code: 'status', name: '状态', dataType: 'text', unit: '' },
+            ],
+          },
+        ],
+        aggregations: ['count', 'count_distinct', 'sum', 'avg', 'min', 'max'],
+        statuses: ['draft', 'certified', 'deprecated'],
+      })),
+      createMetric: vi.fn(async () => WIRE_METRICS[1]),
+      updateMetric: vi.fn(async () => WIRE_METRICS[1]),
+      deleteMetric: vi.fn(async () => ({ deleted: true })),
+      certifyMetric: vi.fn(async () => ({ ...WIRE_METRICS[1], status: 'certified' })),
+      deprecateMetric: vi.fn(async () => ({ ...WIRE_METRICS[0], status: 'deprecated' })),
+      restoreMetric: vi.fn(async () => WIRE_METRICS[1]),
+      listOperationTypes: vi.fn(async () => WIRE_OPERATION_TYPES),
+      listOperationBindings: vi.fn(async () => ({
+        ontology: WIRE_OPERATION_TYPES.items[0] ? { id: 1, name: '合同管理', version: '0.1.0', status: 'draft' } : { id: 1, name: '', version: '', status: 'draft' },
+        items: WIRE_OPERATION_TYPES.items.map(item => ({
+          ...item,
+          binding: {
+            status: 'ready',
+            match: 'semantic_action',
+            dataSourceId: 1,
+            dataSourceName: '合同库',
+            api: { id: 1, operationCode: item.code, name: item.name, method: 'POST', path: '/contracts/{id}/submit', semanticAction: `contract.${item.code}` },
+            gaps: [],
+          },
+        })),
+        summary: { operations: WIRE_OPERATION_TYPES.items.length, ready: WIRE_OPERATION_TYPES.items.length, candidate: 0, reviewRequired: 0, unbound: 0, ambiguous: 0 },
+      })),
+      createOperationType: vi.fn(async () => WIRE_OPERATION_TYPES.items[0]),
+      updateOperationType: vi.fn(async () => WIRE_OPERATION_TYPES.items[0]),
+      deleteOperationType: vi.fn(async () => ({ deleted: true })),
+      listConstraints: vi.fn(async () => WIRE_CONSTRAINTS),
+      axiomKinds: vi.fn(async () => ({
+        items: [
+          { kind: 'disjoint_types', summary: '两个类型不共享实例', consequence: '同时继承会导致规则叠加' },
+          { kind: 'irreflexive_relation', summary: '关系不可自反', consequence: '自反会让层级遍历不终止' },
+        ],
+      })),
+      listAxioms: vi.fn(async () => WIRE_AXIOMS),
+      declareAxiom: vi.fn(async () => WIRE_AXIOMS.items[0]),
+      deleteAxiom: vi.fn(async () => ({ deleted: true })),
     },
     dataSourceApi: {
       list: vi.fn(async () => WIRE_DATA_SOURCES),
@@ -419,6 +805,36 @@ vi.mock('../api', async () => {
     permissionApi: {
       getRoles: vi.fn(async () => WIRE_ROLES.map(normalizeRole)),
       getPolicies: vi.fn(async () => WIRE_POLICIES.map(normalizePolicy)),
+      createRole: vi.fn(async () => normalizeRole(WIRE_CREATED_ROLE)),
+      updateRoleCapabilities: vi.fn(async (_roleId: number, capabilities: string[]) => (
+        normalizeRole({ ...WIRE_ROLES[1], capabilities })
+      )),
+      updateRole: vi.fn(async (_roleId: number, payload: {
+        name: string; description?: string; capabilities: string[];
+      }) => normalizeRole({ ...WIRE_ROLES[1], ...payload })),
+      deleteRole: vi.fn(async () => ({ deleted: true, roleCode: 'contract_reviewer' })),
+    },
+    authApi: {
+      ...actual.authApi,
+      listApiKeys: vi.fn(async () => ({ items: WIRE_API_KEYS, roles: ['analyst', 'ontology_engineer'] })),
+      createApiKey: vi.fn(async () => WIRE_CREATED_API_KEY),
+      revokeApiKey: vi.fn(async () => ({ ...WIRE_API_KEYS[0], status: 'revoked', revoked: true })),
+      listUsers: vi.fn(async () => ({
+        items: WIRE_USERS,
+        roles: ['admin', 'analyst', 'operator'],
+        pagination: { limit: 50, offset: 0, total: WIRE_USERS.length, hasMore: false },
+      })),
+      createUser: vi.fn(async (payload: Record<string, unknown>) => ({
+        ...WIRE_USERS[1], id: 3, username: String(payload.username), status: 'active', lastLoginAt: null,
+      })),
+      setUserStatus: vi.fn(async (_username: string, status: string) => ({ ...WIRE_USERS[0], status })),
+      changeUserRole: vi.fn(async (_username: string, roleCode: string) => ({ ...WIRE_USERS[0], roleCode })),
+      deleteUser: vi.fn(async (username: string) => ({
+        deleted: true,
+        username,
+        revokedSessions: 1,
+      })),
+      resetUserPassword: vi.fn(async () => ({ success: true, message: 'Password reset' })),
     },
     toolApi: {
       list: vi.fn(async () => WIRE_TOOLS.map(normalizeTool)),
@@ -485,10 +901,180 @@ describe('DataSourceList', () => {
 });
 
 describe('PermissionManager', () => {
+  it('renders every user-account cell, including a disabled account that never signed in', async () => {
+    renderPage(<PermissionManager />, '/?tab=users');
+    const table = await waitForRows();
+    expect(table.rows.length).toBe(WIRE_USERS.length);
+    expect(blankColumns(table)).toEqual([]);
+    const body = table.rows.map(row => row.textContent ?? '').join(' ');
+    expect(body).toContain('启用');
+    expect(body).toContain('已禁用');
+    expect(body).toContain('从未登录');
+  });
+
+  it('creates a user with the selected role', async () => {
+    renderPage(<PermissionManager />, '/?tab=users');
+    await waitForRows();
+    fireEvent.click(screen.getByRole('button', { name: /新建用户/ }));
+    fireEvent.change(screen.getByRole('textbox', { name: '用户名' }), { target: { value: 'new-analyst' } });
+    fireEvent.change(screen.getByLabelText('初始口令'), { target: { value: 'Analyst-pass-2026!' } });
+    fireEvent.click(screen.getByRole('button', { name: /^创\s*建$/ }));
+    await waitFor(() => expect(vi.mocked(authApi.createUser)).toHaveBeenCalledWith({
+      username: 'new-analyst',
+      displayName: undefined,
+      password: 'Analyst-pass-2026!',
+      roleCode: 'analyst',
+    }));
+  });
+
+  it('resets a password through the account action without displaying it again', async () => {
+    renderPage(<PermissionManager />, '/?tab=users');
+    await waitForRows();
+    const firstRow = document.querySelector<HTMLElement>('.ant-table-tbody tr.ant-table-row')!;
+    fireEvent.click(within(firstRow).getByText('重置口令').closest('button')!);
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('新口令'), { target: { value: 'Replacement-pass-2026!' } });
+    fireEvent.submit(dialog.querySelector('form')!);
+    await waitFor(() => expect(vi.mocked(authApi.resetUserPassword)).toHaveBeenCalledWith(
+      'admin', { newPassword: 'Replacement-pass-2026!' },
+    ));
+  });
+
+  it('enables a disabled account from the row action', async () => {
+    renderPage(<PermissionManager />, '/?tab=users');
+    const table = await waitForRows();
+    const disabledRow = table.rows.find(
+      (row) => row.textContent?.includes('retired-analyst'),
+    ) as HTMLElement;
+    fireEvent.click(within(disabledRow).getByText('启用').closest('button')!);
+    fireEvent.click(document.querySelector<HTMLElement>('.ant-popconfirm-buttons .ant-btn-primary')!);
+    await waitFor(() => expect(vi.mocked(authApi.setUserStatus)).toHaveBeenCalledWith(
+      'retired-analyst', 'active',
+    ));
+  });
+
+  it('changes an existing account role without recreating the account', async () => {
+    renderPage(<PermissionManager />, '/?tab=users');
+    const table = await waitForRows();
+    const userRow = table.rows.find(
+      (row) => row.textContent?.includes('retired-analyst'),
+    ) as HTMLElement;
+    fireEvent.click(within(userRow).getByText('修改角色').closest('button')!);
+    const roleSelect = screen.getByLabelText('角色');
+    expect(roleSelect.closest('.ant-modal')?.textContent).toContain('retired-analyst');
+    fireEvent.mouseDown(roleSelect);
+    fireEvent.click(await screen.findByText('operator', { selector: '.ant-select-item-option-content' }));
+    fireEvent.submit(roleSelect.closest('form')!);
+    await waitFor(() => expect(vi.mocked(authApi.changeUserRole)).toHaveBeenCalledWith(
+      'retired-analyst', 'operator',
+    ));
+  });
+
+  it('deletes an account only after confirmation', async () => {
+    renderPage(<PermissionManager />, '/?tab=users');
+    const table = await waitForRows();
+    const userRow = table.rows.find(
+      (row) => row.textContent?.includes('retired-analyst'),
+    ) as HTMLElement;
+    fireEvent.click(within(userRow).getByText('删除').closest('button')!);
+    await screen.findAllByText('永久删除用户「retired-analyst」？');
+    fireEvent.click(document.querySelector<HTMLElement>('.ant-popconfirm-buttons .ant-btn-primary')!);
+    await waitFor(() => expect(vi.mocked(authApi.deleteUser)).toHaveBeenCalledWith('retired-analyst'));
+  });
+
+  it('renders service keys without ever showing a complete secret', async () => {
+    renderPage(<PermissionManager />, '/?tab=apiKeys');
+    const table = await waitForRows();
+    const body = table.rows.map(row => row.textContent ?? '').join(' ');
+    expect(body).toContain('ci-release');
+    expect(body).toContain('alh_release1');
+    expect(body).toContain('有效');
+    expect(body).toContain('已吊销');
+    expect(body).toContain('从未使用');
+    expect(body).not.toMatch(/alh_[A-Za-z0-9_-]{20,}/);
+  });
+
+  it('shows the full API key once and removes it when the one-time dialog closes', async () => {
+    renderPage(<PermissionManager />, '/?tab=apiKeys');
+    await waitForRows();
+    fireEvent.click(screen.getByRole('button', { name: /创建 API Key/ }));
+    fireEvent.change(screen.getByRole('textbox', { name: '名称' }), { target: { value: 'release-bot' } });
+    fireEvent.click(screen.getByRole('button', { name: /^创\s*建$/ }));
+    await waitFor(() => expect(vi.mocked(authApi.createApiKey)).toHaveBeenCalledWith({
+      name: 'release-bot', roleCode: 'analyst', expiresDays: 365,
+    }));
+    expect(await screen.findByText(WIRE_CREATED_API_KEY.key)).toBeTruthy();
+    expect(screen.getByText(/唯一一次显示完整密钥/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /^关\s*闭$/ }));
+    await waitFor(() => expect(document.body.textContent).not.toContain(WIRE_CREATED_API_KEY.key));
+  });
+
+  it('names tool type, risk, status and review state instead of printing their backend codes', async () => {
+    renderPage(<PermissionManager />, '/?tab=tools');
+    const tools = await waitForRows();
+    const body = tools.rows.map(row => row.textContent ?? '').join(' ');
+    expect(body).toContain('变更');
+    expect(body).toContain('查询');
+    expect(body).toContain('高风险');
+    expect(body).toContain('低风险');
+    expect(body).toContain('启用');
+
+    cleanup();
+    renderPage(<PermissionManager />, '/?tab=reviews');
+    const reviews = await waitForRows();
+    expect(reviews.rows.map(row => row.textContent ?? '').join(' ')).toContain('待审核');
+  });
+
   it('renders a value in every cell of the roles table', async () => {
     renderPage(<PermissionManager />);
     const table = await waitForRows();
     expect(blankColumns(table)).toEqual([]);
+    expect(table.rows.map((row) => row.textContent ?? '').join(' ')).toContain('治理审核');
+  });
+
+  it('creates a role with the selected capability grant', async () => {
+    renderPage(<PermissionManager />);
+    await waitForRows();
+    fireEvent.click(screen.getByRole('button', { name: /新建角色/ }));
+    fireEvent.change(screen.getByLabelText('角色编码'), { target: { value: 'audit_reader' } });
+    fireEvent.change(screen.getByLabelText('角色名称'), { target: { value: '审计读者' } });
+    fireEvent.submit(screen.getByLabelText('角色编码').closest('form')!);
+    await waitFor(() => expect(vi.mocked(permissionApi.createRole)).toHaveBeenCalledWith({
+      code: 'audit_reader',
+      name: '审计读者',
+      description: undefined,
+      capabilities: ['platform:read'],
+      isSystem: undefined,
+    }));
+  });
+
+  it('edits a custom role name and capability grant in one save', async () => {
+    renderPage(<PermissionManager />);
+    const table = await waitForRows();
+    const customRow = table.rows.find((row) => row.textContent?.includes('contract_reviewer')) as HTMLElement;
+    fireEvent.click(within(customRow).getByText('编辑权限').closest('button')!);
+    const capabilitySelect = screen.getByLabelText('权限能力');
+    expect((capabilitySelect as HTMLInputElement).disabled).toBe(false);
+    expect(within(screen.getByRole('dialog')).getByText('编辑角色权限')).toBeTruthy();
+    const name = screen.getByLabelText('角色名称');
+    expect((name as HTMLInputElement).disabled).toBe(false);
+    fireEvent.change(name, { target: { value: '合同复核主管' } });
+    fireEvent.submit(name.closest('form')!);
+    await waitFor(() => expect(vi.mocked(permissionApi.updateRole)).toHaveBeenCalledWith(2, {
+      name: '合同复核主管',
+      description: '可读合同并执行治理审核',
+      capabilities: ['platform:read', 'governance:review'],
+    }));
+  });
+
+  it('deletes a custom role only after confirmation', async () => {
+    renderPage(<PermissionManager />);
+    const table = await waitForRows();
+    const customRow = table.rows.find((row) => row.textContent?.includes('contract_reviewer')) as HTMLElement;
+    fireEvent.click(within(customRow).getByText('删除').closest('button')!);
+    await screen.findAllByText('删除角色「合同复核员」？');
+    fireEvent.click(document.querySelector<HTMLElement>('.ant-modal-confirm-btns .ant-btn-primary')!);
+    await waitFor(() => expect(vi.mocked(permissionApi.deleteRole)).toHaveBeenCalledWith(2));
   });
 
   it('renders a value in every cell of the policies table', async () => {
@@ -683,7 +1269,7 @@ const WIRE_TOOLS = [
     tool_type: 'mutation',
     risk_level: 'high',
     requires_review: 1,
-    status: 'published',
+    status: 'active',
     created_at: '2026-01-02 09:00:00',
   },
   {
@@ -694,7 +1280,7 @@ const WIRE_TOOLS = [
     tool_type: 'query',
     risk_level: 'low',
     requires_review: 0,
-    status: 'published',
+    status: 'active',
     created_at: '2026-01-02 09:01:00',
   },
 ];
@@ -929,7 +1515,10 @@ const WIRE_ONTOLOGY_DETAIL = {
     { id: 3, objectCode: 'party', code: 'party_name', name: '签约方名称', dataType: 'string', sourceColumn: 'party_name', required: false },
   ],
   relations: [
-    { id: 1, code: 'contract_party', name: '签约方', type: 'many_to_one', sourceForeignKey: 'party_id' },
+    {
+      id: 1, code: 'contract_party', name: '签约方', type: 'association',
+      relationKind: 'association', sourceForeignKey: 'party_id',
+    },
   ],
   mappings: [
     {
@@ -1011,13 +1600,16 @@ describe('OntologyDetail', () => {
     const table = await waitForRows();
     expect(table.rows.length).toBe(WIRE_ONTOLOGY_DETAIL.relations.length);
     expect(blankColumns(table)).toEqual([]);
+    expect(table.rows[0].textContent).toContain('关联');
   });
 
-  it('renders a value in every cell of the mappings table', async () => {
+  it('renders a value in every cell of the mappings table and names its review state', async () => {
     renderRouted(<OntologyDetail />, '/ontologies/1?tab=mappings', '/ontologies/:id');
+    fireEvent.click(await screen.findByText('表格'));
     const table = await waitForRows();
     expect(table.rows.length).toBe(WIRE_ONTOLOGY_DETAIL.mappings.length);
     expect(blankColumns(table)).toEqual([]);
+    expect(table.rows[0].textContent).toContain('已确认');
   });
 
   it('renders a value in every cell of the rules table', async () => {
@@ -1032,6 +1624,81 @@ describe('OntologyDetail', () => {
     const table = await waitForRows();
     expect(table.rows.length).toBe(WIRE_RELEASE_READINESS.gates.length);
     expect(blankColumns(table)).toEqual([]);
+  });
+
+  it('renders the glossary and previews the same object a real question reaches', async () => {
+    renderRouted(<OntologyDetail />, '/ontologies/1?tab=glossary', '/ontologies/:id');
+    const table = await waitForRows();
+    expect(table.rows.map((row) => row.textContent ?? '').join(' ')).toContain('契约');
+    fireEvent.change(screen.getByPlaceholderText('输入一句真实提问，例如：这份契约什么时候到期？'), {
+      target: { value: '这份契约什么时候到期？' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '检查匹配' }));
+    expect(await screen.findByText(/命中说法「契约」/)).toBeTruthy();
+  });
+
+  it('renders a value in every cell of the value-types table', async () => {
+    renderRouted(<OntologyDetail />, '/ontologies/1?tab=valueTypes', '/ontologies/:id');
+    const table = await waitForRows();
+    const body = table.rows.map((row) => row.textContent ?? '').join(' ');
+    expect(body).toContain('ContractStatus');
+    expect(body).toContain('合同状态');
+    expect(body).toContain('枚举 2 项');
+  });
+
+  it('renders a value in every cell of the metrics table and names certification', async () => {
+    renderRouted(<OntologyDetail />, '/ontologies/1?tab=metrics', '/ontologies/:id');
+    const table = await waitForRows();
+    expect(table.rows.length).toBe(WIRE_METRICS.length);
+    expect(blankColumns(table)).toEqual([]);
+    const body = table.rows.map((row) => row.textContent ?? '').join(' ');
+    expect(body).toContain('ActiveContractAmount');
+    expect(body).toContain('已认证');
+    expect(body).toContain('finance');
+  });
+
+  it('renders a value in every cell of the operation-types table', async () => {
+    renderRouted(<OntologyDetail />, '/ontologies/1?tab=operationTypes', '/ontologies/:id');
+    const table = await waitForRows();
+    expect(table.rows.length).toBe(WIRE_OPERATION_TYPES.items.length);
+    expect(blankColumns(table)).toEqual([]);
+    const body = table.rows.map((row) => row.textContent ?? '').join(' ');
+    expect(body).toContain('提交合同审批');
+    expect(body).toContain('业务动作');
+  });
+
+  it('renders a value in every cell of the constraints table', async () => {
+    renderRouted(<OntologyDetail />, '/ontologies/1?tab=constraints', '/ontologies/:id');
+    const table = await waitForRows();
+    expect(table.rows.length).toBe(WIRE_CONSTRAINTS.items.length);
+    expect(blankColumns(table)).toEqual([]);
+    const body = table.rows.map((row) => row.textContent ?? '').join(' ');
+    expect(body).toContain('业务规则');
+    expect(body).toContain('本体公理');
+  });
+
+  it('renders a value in every cell of the axioms table', async () => {
+    renderRouted(<OntologyDetail />, '/ontologies/1?tab=axioms', '/ontologies/:id');
+    const table = await waitForRows();
+    expect(table.rows.length).toBe(WIRE_AXIOMS.items.length);
+    expect(blankColumns(table)).toEqual([]);
+    const body = table.rows.map((row) => row.textContent ?? '').join(' ');
+    expect(body).toContain('contract_customer_disjoint');
+    expect(body).toContain('类型互斥');
+  });
+
+  it('renders a value in every cell of the object type detail attributes table', async () => {
+    renderRouted(
+      <ObjectTypeDetail />,
+      '/ontologies/1/objects/contract',
+      '/ontologies/:id/objects/:code',
+    );
+    const table = await waitForRows();
+    expect(table.rows.length).toBe(2);
+    expect(blankColumns(table)).toEqual([]);
+    const body = table.rows.map((row) => row.textContent ?? '').join(' ');
+    expect(body).toContain('amount');
+    expect(body).toContain('credit_status');
   });
 });
 
@@ -1271,6 +1938,14 @@ const WIRE_AUDIT_REPORT = {
 };
 
 describe('AuditReportPanel', () => {
+  it('names decision states in the audit summary instead of printing approved / review', async () => {
+    renderPage(<AuditReportPanel />);
+    await waitForTables(5);
+    const body = document.body.textContent ?? '';
+    expect(body).toContain('通过');
+    expect(body).toContain('待复核');
+  });
+
   it('renders a value in every cell of the never-triggered rules table', async () => {
     renderPage(<AuditReportPanel />);
     const [neverTriggered] = await waitForTables(5);
@@ -1376,7 +2051,27 @@ const WIRE_COVERAGE = {
   status: 'ready',
   score: 90,
   summary: {},
-  objects: [],
+  objects: [{
+    ontologyId: 1,
+    ontologyName: '合同管理',
+    ontologyVersion: '0.1.0',
+    ontologyStatus: 'draft',
+    objectId: 1,
+    objectCode: 'contract',
+    objectName: '合同',
+    sourceTable: 'contract',
+    primaryKey: 'id',
+    attributeCount: 2,
+    confirmedMappings: 1,
+    pendingMappings: 0,
+    rejectedMappings: 0,
+    ruleCount: 3,
+    operationCount: 0,
+    automationReady: false,
+    status: 'partial',
+    gaps: [],
+    operations: [],
+  }],
   operations: [],
   nextActions: [],
 };
@@ -1436,6 +2131,13 @@ describe('DataSourceDetail', () => {
     const table = await waitForRows();
     expect(table.rows.length).toBe(WIRE_BINDINGS.items.length);
     expect(blankColumns(table)).toEqual([]);
+  });
+
+  it('uses the rule lifecycle vocabulary for the source-wide rule table', async () => {
+    renderRouted(<DataSourceDetail />, '/datasource/1?tab=rules', '/datasource/:id');
+    const table = await waitForRows();
+    expect(table.rows.length).toBe(WIRE_RULES.length);
+    expect(table.rows.map(row => row.textContent ?? '').join(' ')).toContain('已停用');
   });
 });
 

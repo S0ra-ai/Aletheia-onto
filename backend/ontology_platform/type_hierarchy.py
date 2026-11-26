@@ -57,6 +57,7 @@ from typing import Any, Optional
 
 from .context import PlatformDb
 from .database import connect
+from .model_lifecycle import require_editable_model
 
 logger = logging.getLogger(__name__)
 
@@ -143,11 +144,9 @@ def declare_subtype(
     if object_code == parent_object_code:
         raise HierarchyError(f"对象不能是自身的子类型: {object_code}")
     with connect(platform_db) as conn:
-        ontology = conn.execute("select status from ontology where id = ?", (ontology_id,)).fetchone()
-        if ontology is None:
-            raise HierarchyError(f"本体不存在: {ontology_id}")
-        if ontology["status"] == "published":
-            raise HierarchyError("已发布本体不可修改类型层级，请派生新版本。")
+        require_editable_model(
+            conn, ontology_id, error_type=HierarchyError, message="已发布本体不可修改类型层级，请派生新版本。"
+        )
         child = _require_object(conn, ontology_id, object_code)
         if parent_object_code:
             _require_object(conn, ontology_id, parent_object_code)

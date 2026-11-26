@@ -407,6 +407,9 @@ def test_the_component_coverage_number_matches_the_component_tests() -> None:
         "forty-two": 42,
         "forty-three": 43,
         "forty-four": 44,
+        "forty-five": 45,
+        "forty-six": 46,
+        "forty-seven": 47,
     }
     asserted = words.get(claimed.group(1))
     assert asserted is not None, (
@@ -545,6 +548,7 @@ def test_the_frontend_label_maps_cover_the_backend_vocabulary() -> None:
         decisions,
         events,
         governance,
+        natural_language,
         onboarding,
         relations,
         semantic_kernel,
@@ -578,6 +582,7 @@ def test_the_frontend_label_maps_cover_the_backend_vocabulary() -> None:
         "MAPPING_TYPE": set(relations.MAPPING_TYPES),
         "DECISION_TYPE": set(decisions.DECISION_TYPES),
         "DECISION_STATUS": set(semantic_kernel.DECISION_STATUSES),
+        "NL_INTENT": set(natural_language.ROUTING_INTENTS),
     }
     for name, vocabulary in expected.items():
         missing = vocabulary - entries(name)

@@ -157,6 +157,13 @@ export const normalizeRole = (item: any): PermissionRole => ({
   ...item,
   isSystem: item.isSystem ?? item.is_system ?? 0,
   createdAt: item.createdAt ?? item.created_at ?? '',
+  capabilities: item.capabilities ?? [],
+  editable: item.editable ?? false,
+  userCount: item.userCount ?? 0,
+  apiKeyCount: item.apiKeyCount ?? 0,
+  ssoMappingCount: item.ssoMappingCount ?? 0,
+  policyCount: item.policyCount ?? 0,
+  toolAuthorizationCount: item.toolAuthorizationCount ?? 0,
 });
 
 export const normalizeTool = (item: any): ToolDefinition => ({

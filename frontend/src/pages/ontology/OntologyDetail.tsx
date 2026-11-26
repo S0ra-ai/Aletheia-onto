@@ -1,18 +1,34 @@
 import { codedText, joinSentences } from '../../i18n/text';
-import React, { useCallback, useEffect, useState } from 'react';
-import { GATE_SEVERITY, MAPPING_TYPE, ONTOLOGY_STATUS, READINESS_STATUS, RULE_SEVERITY } from '../../i18n/labels';
+import React, { useCallback, useContext, useEffect, useState } from 'react';
+import { GATE_SEVERITY, ONTOLOGY_STATUS, READINESS_STATUS, RELATION_KIND, RULE_SEVERITY } from '../../i18n/labels';
 import { useLabel, useLocale, useT } from '../../i18n/locale';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Alert, Card, Table, Button, Space, Typography, Tag, Tabs, Descriptions, Empty, Spin, Progress, Popconfirm, message } from 'antd';
 import { ArrowLeftOutlined, CloudUploadOutlined, DownloadOutlined } from '@ant-design/icons';
 import { ontologyApi, requestErrorMessage } from '../../api';
-import type { OntologyDetail, ReleaseReadinessGate, ReleaseReadinessResult } from '../../types';
+import type { BusinessObject, BusinessAttribute, BusinessRelation, OntologyDetail, ReleaseReadinessGate, ReleaseReadinessResult } from '../../types';
+import { AuthContext } from '../../auth/context';
+import { CAPABILITIES } from '../../auth/session';
 import { useTabParam } from '../../hooks/useTabParam';
 import ModellingExtensions from './ModellingExtensions';
+import ModelEditor from './ModelEditor';
+import ModelGraphWorkbench from './ModelGraphWorkbench';
+import ModelComparison from './ModelComparison';
+import DeriveVersion from './DeriveVersion';
+import CodegenDownload from './CodegenDownload';
+import BundleDownload from './BundleDownload';
+import GlossaryPanel from './GlossaryPanel';
+import ValueTypesPanel from './ValueTypesPanel';
+import MetricsPanel from './MetricsPanel';
+import OperationTypesPanel from './OperationTypesPanel';
+import ConstraintsPanel from './ConstraintsPanel';
+import MappingsPanel from './MappingsPanel';
+import AxiomsPanel from './AxiomsPanel';
 
 const { Title } = Typography;
 
 const OntologyDetailPage: React.FC = () => {
+  const auth = useContext(AuthContext);
   const label = useLabel();
   const [tab, setTab] = useTabParam('objects');
   const { id } = useParams<{ id: string }>();
@@ -110,12 +126,27 @@ const OntologyDetailPage: React.FC = () => {
   if (!ontology) {
     return <Empty description={t('ontology.notFound')} />;
   }
+  const ontologyStatus = ontology.ontology.status;
 
+  const editable = ontology.ontology.status === 'draft' && !!auth?.can(CAPABILITIES.write);
   const objectColumns = [
     { title: t('ontology.code'), dataIndex: 'code', key: 'code' },
-    { title: t('ontology.name'), dataIndex: 'name', key: 'name' },
+    {
+      title: t('ontology.name'),
+      dataIndex: 'name',
+      key: 'name',
+      render: (value: string, row: BusinessObject) => (
+        <Typography.Link onClick={() => navigate(`/ontology/${ontology.ontology.id}/objects/${row.code}`)}>
+          {value}
+        </Typography.Link>
+      ),
+    },
     { title: t('ontology.sourceTable'), dataIndex: 'sourceTable', key: 'sourceTable' },
     { title: t('ontology.description'), dataIndex: 'description', key: 'description' },
+    ...(editable ? [{
+      title: t('ontology.modelActions'), key: 'actions',
+      render: (_: unknown, row: BusinessObject) => <ModelEditor kind="objects" detail={ontology} element={row} onChanged={fetchOntology} />,
+    }] : []),
   ];
 
   const attributeColumns = [
@@ -123,6 +154,12 @@ const OntologyDetailPage: React.FC = () => {
     { title: t('ontology.name'), dataIndex: 'name', key: 'name' },
     { title: t('ontology.dataType'), dataIndex: 'dataType', key: 'dataType', render: (type: string) => <Tag>{type}</Tag> },
     { title: t('ontology.sourceColumn'), dataIndex: 'sourceColumn', key: 'sourceColumn' },
+    ...(editable ? [{
+      title: t('ontology.modelActions'), key: 'actions',
+      render: (_: unknown, row: BusinessAttribute) => row.derived
+        ? t('ontology.modelDerivedHint')
+        : <ModelEditor kind="attributes" detail={ontology} element={row} onChanged={fetchOntology} />,
+    }] : []),
     // There is deliberately no 描述 column here. `business_attribute` has no description
     // column in the schema, and `_business_attribute_row` hardcodes `"description": ""` -- so
     // the column rendered blank for every row of every ontology. It was found by writing the
@@ -132,18 +169,12 @@ const OntologyDetailPage: React.FC = () => {
 
   const relationColumns = [
     { title: t('ontology.name'), dataIndex: 'name', key: 'name' },
-    { title: t('ontology.type'), dataIndex: 'type', key: 'type', render: (type: string) => <Tag color="blue">{type}</Tag> },
+    { title: t('ontology.type'), dataIndex: 'relationKind', key: 'relationKind', render: (kind: string) => <Tag color="blue">{label(RELATION_KIND, kind)}</Tag> },
     { title: t('ontology.foreignKey'), dataIndex: 'sourceForeignKey', key: 'sourceForeignKey' },
-  ];
-
-  const mappingColumns = [
-    { title: t('ontology.type'), dataIndex: 'mappingType', key: 'mappingType', render: (type: string) => <Tag>{label(MAPPING_TYPE, type)}</Tag> },
-    { title: t('ontology.sourceTable'), dataIndex: 'sourceTable', key: 'sourceTable' },
-    { title: t('ontology.sourceColumn'), dataIndex: 'sourceColumn', key: 'sourceColumn', render: (col: string) => col || '-' },
-    { title: t('ontology.targetObject'), dataIndex: 'targetObjectCode', key: 'targetObjectCode' },
-    { title: t('ontology.targetAttribute'), dataIndex: 'targetAttributeCode', key: 'targetAttributeCode', render: (attr: string) => attr || '-' },
-    { title: t('ontology.confidence'), dataIndex: 'confidence', key: 'confidence', render: (conf: number) => `${(conf * 100).toFixed(0)}%` },
-    { title: t('ontology.status'), dataIndex: 'status', key: 'status', render: (status: string) => <Tag color={status === 'confirmed' ? 'green' : 'orange'}>{label(ONTOLOGY_STATUS, status)}</Tag> },
+    ...(editable ? [{
+      title: t('ontology.modelActions'), key: 'actions',
+      render: (_: unknown, row: BusinessRelation) => <ModelEditor kind="relations" detail={ontology} element={row} onChanged={fetchOntology} />,
+    }] : []),
   ];
 
   const ruleColumns = [
@@ -269,11 +300,17 @@ const OntologyDetailPage: React.FC = () => {
 
   return (
     <div>
-      <Space style={{ marginBottom: 16 }}>
+      <Space wrap style={{ marginBottom: 16 }}>
         <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/ontology')}>
           {t('ontology.back')}
         </Button>
         <Title level={3} style={{ margin: 0 }}>{t('ontology.detailTitle')}</Title>
+        <DeriveVersion key={ontology.ontology.id} ontology={ontology.ontology} />
+        <CodegenDownload key={`codegen-${ontology.ontology.id}`} ontology={ontology.ontology} />
+        <BundleDownload key={`bundle-${ontology.ontology.id}`} ontology={ontology.ontology} />
+        {auth?.can(CAPABILITIES.review) && ['draft', 'reviewing'].includes(ontology.ontology.status) && <Button
+          onClick={() => navigate(`/mapping?ontology=${ontology.ontology.id}&status=pending`)}
+        >{t('ontology.reviewMappings')}</Button>}
         {/* Four formats, because the endpoint takes four. It offered two, so the pair the
             endpoint's own docstring calls the one another tool can *interpret* rather than
             merely read -- OWL/RDFS and SHACL -- was reachable only by composing the URL by
@@ -370,12 +407,23 @@ const OntologyDetailPage: React.FC = () => {
         <Tabs
           activeKey={tab}
           onChange={setTab}
+          size="small"
+          tabBarGutter={8}
+          moreIcon={<span style={{ fontSize: 12 }}>{t('ontology.moreTabs')}</span>}
           items={[
+            {
+              key: 'modelGraph',
+              label: t('graph.workbenchTitle'),
+              children: (
+                <ModelGraphWorkbench detail={ontology} editable={editable} onChanged={fetchOntology} />
+              ),
+            },
             {
               key: 'objects',
               label: t('ontology.objectsTab', { count: ontology.objects.length }),
               children: (
                 <>
+            <ModelEditor kind="objects" detail={ontology} onChanged={fetchOntology} />
             <Table
               columns={objectColumns}
               dataSource={ontology.objects}
@@ -389,6 +437,7 @@ const OntologyDetailPage: React.FC = () => {
               label: t('ontology.attributesTab', { count: ontology.attributes.length }),
               children: (
                 <>
+            <ModelEditor kind="attributes" detail={ontology} onChanged={fetchOntology} />
             <Table
               columns={attributeColumns}
               dataSource={ontology.attributes}
@@ -402,6 +451,7 @@ const OntologyDetailPage: React.FC = () => {
               label: t('ontology.relationsTab', { count: ontology.relations.length }),
               children: (
                 <>
+            <ModelEditor kind="relations" detail={ontology} onChanged={fetchOntology} />
             <Table
               columns={relationColumns}
               dataSource={ontology.relations}
@@ -411,16 +461,59 @@ const OntologyDetailPage: React.FC = () => {
               ),
             },
             {
+              key: 'operationTypes',
+              label: t('operations.title'),
+              children: (
+                <OperationTypesPanel
+                  ontologyId={parseInt(id || '0')}
+                  editable={editable}
+                  onChanged={fetchOntology}
+                />
+              ),
+            },
+            {
+              key: 'constraints',
+              label: t('constraints.title'),
+              children: <ConstraintsPanel ontologyId={parseInt(id || '0')} />,
+            },
+            {
+              key: 'axioms',
+              label: t('constraints.axioms'),
+              children: <AxiomsPanel ontologyId={parseInt(id || '0')} editable={editable} />,
+            },
+            {
+              key: 'glossary',
+              label: t('glossary.title'),
+              children: <GlossaryPanel ontologyId={parseInt(id || '0')} />,
+            },
+            {
+              key: 'valueTypes',
+              label: t('valueTypes.title'),
+              children: (
+                <ValueTypesPanel
+                  ontologyId={parseInt(id || '0')}
+                  editable={editable}
+                  onChanged={fetchOntology}
+                />
+              ),
+            },
+            {
+              key: 'metrics',
+              label: t('metrics.title', { count: ontology.metrics?.length ?? 0 }),
+              children: (
+                <MetricsPanel
+                  ontologyId={parseInt(id || '0')}
+                  ontologyStatus={ontologyStatus}
+                  editable={editable}
+                  onChanged={fetchOntology}
+                />
+              ),
+            },
+            {
               key: 'mappings',
               label: t('ontology.mappingsTab', { count: ontology.mappings.length }),
               children: (
-                <>
-            <Table
-              columns={mappingColumns}
-              dataSource={ontology.mappings}
-              rowKey="id"
-            />
-                </>
+                <MappingsPanel detail={ontology} onChanged={fetchOntology} />
               ),
             },
             {
@@ -435,6 +528,11 @@ const OntologyDetailPage: React.FC = () => {
             />
                 </>
               ),
+            },
+            {
+              key: 'compare',
+              label: t('ontology.compareTitle'),
+              children: <ModelComparison ontology={ontology.ontology} />,
             },
             {
               key: 'release',
@@ -495,7 +593,7 @@ const OntologyDetailPage: React.FC = () => {
             <ModellingExtensions
               ontologyId={ontology.ontology.id}
               objects={ontology.objects ?? []}
-              readOnly={['published', 'reviewing'].includes(ontology.ontology.status)}
+              readOnly={!['draft', 'reviewing'].includes(ontology.ontology.status)}
             />
                 </>
               ),

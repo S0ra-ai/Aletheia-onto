@@ -28,6 +28,7 @@ export const shell = {
   'nav.ontology': { zh: '知识建模', en: 'Modelling' },
   'nav.governance': { zh: '治理与留痕', en: 'Governance' },
   'nav.chat': { zh: '业务研判', en: 'Ask the model' },
+  'nav.analytics': { zh: '智能问数', en: 'Analytics' },
   'nav.more': { zh: '更多工具', en: 'More tools' },
   'nav.objects': { zh: '对象浏览', en: 'Business objects' },
   'nav.graph': { zh: '本体图谱', en: 'Ontology graph' },

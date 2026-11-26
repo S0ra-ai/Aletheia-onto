@@ -61,6 +61,10 @@ MIRRORED_REQUEST_MODELS = (
     # interface to be checked against; the other two were inline object types, which is
     # precisely why they went unnoticed -- see `test_no_request_body_sends_a_field_the_api_discards`.
     "BulkMappingReviewCreate",
+    "OntologyBundleImportInput",
+    "ApiKeyCreate",
+    "UserCreate",
+    "UserPasswordReset",
     "ToolExecutionReview",
 )
 
@@ -478,6 +482,11 @@ def test_the_response_side_is_recorded_as_debt_rather_than_claimed_as_done() -> 
 # screen depends on, written down where it can fail: add a field the page reads and it is
 # checked; stop sending one and the test names the screen that goes blank.
 CHARTED_RESPONSES = (
+    (
+        "/auth/api-keys",
+        "items",
+        ("id", "name", "keyPrefix", "roleCode", "status", "createdBy", "createdAt", "expiresAt"),
+    ),
     ("/governance/audit-log", "items", ("actor", "action", "target_type", "target_id", "detail", "created_at")),
     (
         "/governance/model-invocations",
@@ -488,13 +497,19 @@ CHARTED_RESPONSES = (
         "/ontologies/1/mappings",
         "items",
         (
+            "id",
             "mappingType",
+            "sourceRef",
+            "targetRef",
             "sourceTable",
             "sourceColumn",
             "targetObjectCode",
             "targetAttributeCode",
             "confidence",
             "status",
+            "evidence",
+            "reviewer",
+            "reviewedAt",
         ),
     ),
     # Wire spellings, not the spellings the screens use: the frontend normalises these in
@@ -506,13 +521,111 @@ CHARTED_RESPONSES = (
         "policies",
         ("role_code", "role_name", "object_code", "can_read", "can_write", "can_execute", "can_delete", "description"),
     ),
-    ("/permissions/roles", "roles", ("code", "name", "is_system", "created_at")),
+    (
+        "/permissions/roles",
+        "roles",
+        (
+            "code",
+            "name",
+            "is_system",
+            "created_at",
+            "capabilities",
+            "editable",
+            "userCount",
+            "apiKeyCount",
+            "ssoMappingCount",
+            "policyCount",
+            "toolAuthorizationCount",
+        ),
+    ),
     ("/tools", "tools", ("code", "name", "tool_type", "risk_level", "requires_review", "status", "created_at")),
     ("/data-sources", "dataSources", ("id", "name", "sourceType", "connectionUri")),
     ("/data-sources/1/tables", "tables", ("table_name", "row_count", "primary_key")),
     ("/data-sources/1/apis", "apis", ("operation_code", "name", "method", "path", "semantic_action")),
+    ("/ontologies/1/model-catalog", "tables", ("id", "name", "source", "primaryKey", "columns")),
     ("/ontologies", "items", ("id", "name", "version", "status", "objectCount")),
     ("/ontologies/1", None, ("objects", "attributes", "relations", "mappings", "rules")),
+    (
+        "/ontologies/1/compare?baseOntologyId=2",
+        "items",
+        ("id", "kind", "identity", "change", "fields", "before", "after"),
+    ),
+    (
+        "/ontologies/1/compare?baseOntologyId=2",
+        None,
+        ("base", "target", "summary", "reviews", "permissionsIncluded", "kinds", "pagination"),
+    ),
+    (
+        "/ontologies/1/glossary",
+        "items",
+        ("objectCode", "objectName", "term", "kind", "status", "weight", "updatedAt"),
+    ),
+    (
+        "/ontologies/1/glossary/preview?q=contract",
+        None,
+        ("query", "matched", "objectCode", "objectName", "matchedBy", "matchedTerm"),
+    ),
+    ("/axiom-kinds", "items", ("kind", "summary", "consequence")),
+    (
+        "/ontologies/1/axioms",
+        "items",
+        ("code", "kind", "subject", "object", "note", "summary"),
+    ),
+    (
+        "/ontologies/1/operation-bindings",
+        "items",
+        ("id", "code", "objectCode", "operationType", "binding"),
+    ),
+    (
+        "/ontologies/1/value-types",
+        "items",
+        ("code", "name", "baseType", "enumValues", "status", "usageCount"),
+    ),
+    (
+        "/ontologies/1/metrics",
+        "items",
+        ("code", "name", "objectCode", "aggregation", "formula", "status", "certificationNote"),
+    ),
+    (
+        "/ontologies/1/analytics/bookmarks",
+        "items",
+        (
+            "id",
+            "name",
+            "question",
+            "metricCode",
+            "chartType",
+            "chartSpec",
+            "queryPlan",
+            "createdBy",
+            "updatedAt",
+        ),
+    ),
+    (
+        "/ontologies/1/operation-types",
+        "items",
+        (
+            "code",
+            "name",
+            "objectCode",
+            "operationType",
+            "inputAttributes",
+            "outputAttributes",
+            "preconditionExpression",
+            "requiresReview",
+            "enabled",
+        ),
+    ),
+    (
+        "/ontologies/1/constraints",
+        "items",
+        ("source", "code", "name", "objectCode", "kind", "expression", "severity", "status"),
+    ),
+    (
+        "/ontologies/1/compare?baseOntologyId=2&reviews=true",
+        "items",
+        ("id", "kind", "identity", "change", "fields", "before", "after"),
+    ),
     (
         "/governance/decisions",
         "items",
@@ -647,8 +760,10 @@ def seeded_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[T
         blueprint_id="contract-management",
     )
     from ontology_platform import backup as backup_module
+    from ontology_platform.axioms import AxiomSpec, declare_axiom, init_axiom_schema
     from ontology_platform.metadata import register_source_api
     from ontology_platform.ontology import generate_ontology_draft
+    from ontology_platform.operation_types import create_operation, init_operation_schema
     from ontology_platform.semantic_kernel import assess_instance
 
     with connect(platform_db) as conn:
@@ -660,6 +775,11 @@ def seeded_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[T
             "insert into model_invocation (provider, model, purpose, prompt_tokens, completion_tokens,"
             " total_tokens, status) values ('openrouter', 'm', 'qa', 1, 2, 3, 'success')"
         )
+        # An empty baseline makes both comparison scopes produce real rows,
+        # without publishing the draft that the other contracts still author.
+        conn.execute(
+            "insert into ontology(name, domain, version, status) values('Comparison baseline', '', '1', 'draft')"
+        )
     register_source_api(
         platform_db,
         source_id,
@@ -669,9 +789,35 @@ def seeded_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[T
         "/contracts/{id}/submit",
         "contract.submit_for_approval",
     )
+    with connect(platform_db) as conn:
+        init_operation_schema(conn)
+        init_axiom_schema(conn)
     # A verdict, so the decisions table has a row: a contract's shape is only checked by the
     # test if there is something in it to look at.
     draft = generate_ontology_draft(platform_db, source_id)
+    create_operation(
+        platform_db,
+        ontology_id,
+        code="submit_for_approval",
+        name="提交合同审批",
+        object_code="contract",
+        operation_type="transition",
+        input_attributes=["amount"],
+        precondition_expression="amount > 0",
+        actor="fixture",
+    )
+    declare_axiom(
+        platform_db,
+        ontology_id,
+        AxiomSpec(
+            "contract_customer_disjoint",
+            "disjoint_types",
+            "contract",
+            "customer",
+            "A contract and a customer never share instances.",
+        ),
+        actor="fixture",
+    )
     assess_instance(platform_db, ontology_id, "contract", "1")
     del draft
 
@@ -690,6 +836,74 @@ def seeded_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[T
         platform_db,
         ontology_id,
         EventType(code="signed", name="签订", object_code="contract"),
+        actor="tester",
+    )
+    from ontology_platform.value_types import create_value_type, init_value_type_schema
+
+    with connect(platform_db) as conn:
+        init_value_type_schema(conn)
+
+    create_value_type(
+        platform_db,
+        ontology_id,
+        code="ContractStatus",
+        name="合同状态",
+        base_type="string",
+        enum_values=["draft", "active"],
+        actor="tester",
+    )
+    from ontology_platform.metric_definitions import create_metric, init_metric_schema
+
+    with connect(platform_db) as conn:
+        init_metric_schema(conn)
+    create_metric(
+        platform_db,
+        ontology_id,
+        code="ActiveContractAmount",
+        name="有效合同金额",
+        object_code="contract",
+        aggregation="sum",
+        measure_attribute_code="amount",
+        dimensions=["status"],
+        filter_expression="status == 'active'",
+        actor="tester",
+    )
+    from ontology_platform.analytics import create_bookmark, init_analytics_schema
+    from ontology_platform.workflow_permission import (
+        init_workflow_and_permission_schema,
+        seed_default_roles_and_policies,
+    )
+
+    with connect(platform_db) as conn:
+        init_analytics_schema(conn)
+        init_workflow_and_permission_schema(conn)
+    seed_default_roles_and_policies(platform_db)
+
+    create_bookmark(
+        platform_db,
+        ontology_id,
+        name="有效合同金额看板",
+        question="有效合同金额是多少？",
+        role_code="admin",
+        metric_code="ActiveContractAmount",
+        chart_type="bar",
+        actor="tester",
+    )
+    from ontology_platform.operation_types import create_operation, init_operation_schema
+
+    with connect(platform_db) as conn:
+        init_operation_schema(conn)
+    create_operation(
+        platform_db,
+        ontology_id,
+        code="SubmitContract",
+        name="提交合同审批",
+        object_code="contract",
+        operation_type="action",
+        input_attributes=["amount"],
+        precondition_expression="amount > 0",
+        requires_review=True,
+        review_role="business_expert",
         actor="tester",
     )
     record_event(platform_db, ontology_id, "contract", "1", "signed", actor="tester")
@@ -736,6 +950,14 @@ def seeded_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[T
             headers=headers,
             json={"roleId": 1, "objectCode": "contract", "canRead": True, "description": ""},
         ).status_code in (200, 201)
+        assert (
+            client.post(
+                f"/ontologies/{ontology_id}/glossary",
+                headers=headers,
+                json={"objectCode": "contract", "term": "契约", "kind": "synonym", "weight": 200},
+            ).status_code
+            == 201
+        )
         registered = client.post(
             "/tools",
             headers=headers,
@@ -787,6 +1009,14 @@ def seeded_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[T
             },
             data={"title": "合同审批制度", "objectCode": "contract"},
         ).status_code in (200, 201)
+        assert (
+            client.post(
+                "/auth/api-keys",
+                headers=headers,
+                json={"name": "contract-contract", "roleCode": "analyst", "expiresDays": 30},
+            ).status_code
+            == 201
+        )
 
         yield client
     database_module._platform_adapter = None
@@ -883,8 +1113,40 @@ ENUM_ISH = re.compile(
     # which status a release gate is in) is how the gate reports it in the reader's language.
     # Without the lookbehind, a screen that got this right was reported as one that did not.
     r"(?<!\$)\{([A-Za-z_][A-Za-z0-9_.]*\."
-    r"(?:status|severity|decision|ruleType|mappingType|category|nextAction|relationType|kind|toolType|riskLevel)[A-Za-z0-9_]*)\}"
+    r"(?:status|severity|decision|intent|ruleType|mappingType|category|nextAction|relationType|kind|toolType|riskLevel)[A-Za-z0-9_]*)\}"
 )
+
+
+def _bare_vocabulary_renderings(source: str) -> list[tuple[int, str]]:
+    findings = []
+    for match in ENUM_ISH.finditer(source):
+        expression = match.group(1)
+        if expression in BARE_ENUM_ALLOWED:
+            continue
+        # Select/input values and React identities carry machine values; their
+        # translated option labels or children are what a reader actually sees.
+        # Inspect this binding, not the whole line: a key must not exempt its sibling text.
+        if re.search(r"\b(?:value|key|rowKey)\s*=\s*$", source[: match.start()]):
+            continue
+        line = source[: match.start()].count("\n")
+        if "label(" not in source.split("\n")[line]:
+            findings.append((line + 1, expression))
+    return findings
+
+
+@pytest.mark.parametrize(
+    ("source", "wanted"),
+    [
+        ("<Select value={review.status} />", []),
+        ("<Select value =\n {review.decision} />", []),
+        ("<div key={row.status}>{row.status}</div>", [(1, "row.status")]),
+        ("<span title={row.status} />", [(1, "row.status")]),
+        ("<span>{row.status}</span>", [(1, "row.status")]),
+        ("const key = `${row.status}`;", []),
+    ],
+)
+def test_vocabulary_scan_distinguishes_control_values_from_visible_text(source, wanted):
+    assert _bare_vocabulary_renderings(source) == wanted
 
 
 def test_no_screen_renders_a_backend_vocabulary_verbatim() -> None:
@@ -902,18 +1164,8 @@ def test_no_screen_renders_a_backend_vocabulary_verbatim() -> None:
     """
     offenders: list[str] = []
     for page in sorted((ROOT / "frontend" / "src").rglob("*.tsx")):
-        text = page.read_text(encoding="utf-8")
-        for match in ENUM_ISH.finditer(text):
-            expression = match.group(1)
-            if expression in BARE_ENUM_ALLOWED:
-                continue
-            line = text[: match.start()].count("\n")
-            source_line = text.split("\n")[line]
-            # `key={...}` and `rowKey={...}` produce React identities, not text. So does a
-            # lookup whose result is already a word.
-            if "label(" in source_line or "rowKey" in source_line or "key=" in source_line:
-                continue
-            offenders.append(f"{page.relative_to(ROOT)}:{line + 1} {{{expression}}}")
+        for line, expression in _bare_vocabulary_renderings(page.read_text(encoding="utf-8")):
+            offenders.append(f"{page.relative_to(ROOT)}:{line} {{{expression}}}")
 
     assert not offenders, "界面直接渲染后端词表的值，未经 labels.ts 翻译：\n  " + "\n  ".join(offenders)
 
@@ -1029,6 +1281,102 @@ def test_every_endpoint_a_screen_charts_is_in_the_contract() -> None:
 #
 # Entries are `(method, path, body, dotted paths the screen or the client reads)`.
 CHARTED_WRITES = (
+    (
+        "POST",
+        "/ontologies/1/analytics/plan",
+        {"question": "有效合同金额是多少？", "metricCode": "ActiveContractAmount"},
+        ("requiresClarification", "plan.metricCode", "plan.sql", "chart.type", "suggestions", "error"),
+    ),
+    (
+        "POST",
+        "/ontologies/1/analytics/query",
+        {"question": "有效合同金额是多少？", "metricCode": "ActiveContractAmount", "chartType": "bar"},
+        ("rows", "rowCount", "chart.type", "plan.sql", "plan.parameters"),
+    ),
+    (
+        "POST",
+        "/ontologies/1/analytics/bookmarks",
+        {
+            "name": "contract-amount-view",
+            "question": "有效合同金额是多少？",
+            "metricCode": "ActiveContractAmount",
+            "chartType": "bar",
+        },
+        ("id", "name", "chartSpec.type", "queryPlan.sql", "createdBy"),
+    ),
+    (
+        "POST",
+        "/auth/api-keys",
+        {"name": "contract-key", "roleCode": "analyst", "expiresDays": 30},
+        ("key", "id", "name", "keyPrefix", "roleCode", "status", "createdAt", "expiresAt"),
+    ),
+    (
+        "POST",
+        "/ontologies/1/operation-types",
+        {
+            "code": "ApproveContract",
+            "name": "审批合同",
+            "objectCode": "contract",
+            "operationType": "action",
+            "inputAttributes": ["amount"],
+            "preconditionExpression": "amount > 0",
+        },
+        ("id", "code", "objectCode", "operationType", "inputAttributes", "enabled"),
+    ),
+    (
+        "PUT",
+        "/ontologies/1/operation-types/1",
+        {
+            "name": "审批合同",
+            "objectCode": "contract",
+            "operationType": "action",
+            "inputAttributes": ["amount"],
+            "preconditionExpression": "amount > 0",
+        },
+        ("id", "code", "name", "operationType", "enabled"),
+    ),
+    (
+        "POST",
+        "/ontologies/1/operation-types/1/preflight",
+        {"values": {"amount": 100}, "instanceId": ""},
+        (
+            "executable",
+            "preconditionSatisfied",
+            "preconditionError",
+            "missingInputs",
+            "unknownValues",
+            "instanceError",
+            "binding.status",
+            "binding.match",
+            "binding.api.method",
+            "gaps",
+        ),
+    ),
+    (
+        "POST",
+        "/ontologies/1/objects/contract/auto-match-mappings",
+        {},
+        (
+            "ontologyId",
+            "objectCode",
+            "sourceTable",
+            "created",
+            "matched",
+            "unmatchedAttributes",
+        ),
+    ),
+    (
+        "PUT",
+        "/ontologies/1/axioms",
+        {
+            "code": "contract_invoice_disjoint",
+            "kind": "disjoint_types",
+            "subject": "contract",
+            "object": "invoice",
+            "note": "A contract and an invoice never share instances.",
+        },
+        ("code", "kind", "subject", "object", "note"),
+    ),
     ("POST", "/auth/login", {"username": "admin", "password": ADMIN_PASSWORD}, ("token", "user")),
     (
         "POST",
@@ -1127,7 +1475,20 @@ CHARTED_WRITES = (
         "POST",
         "/permissions/roles",
         {"code": "smoke_role", "name": "冒烟角色"},
-        ("id", "code", "name", "is_system", "created_at"),
+        (
+            "id",
+            "code",
+            "name",
+            "is_system",
+            "created_at",
+            "capabilities",
+            "editable",
+            "userCount",
+            "apiKeyCount",
+            "ssoMappingCount",
+            "policyCount",
+            "toolAuthorizationCount",
+        ),
     ),
     (
         "POST",
@@ -1184,6 +1545,21 @@ CHARTED_WRITES = (
 # the page reports with a toast and then re-reads. Excluded by name, so a new one has to be
 # added here on purpose rather than being ignored by a rule that happens to skip it.
 ACTION_ONLY_WRITES = (
+    # Running a saved view returns the same query-result shape the contract already covers
+    # against `/analytics/query`; the bookmark id is created during the flow. Deletion is
+    # reported with a toast and re-reads the list.
+    ("POST", "/ontologies/${id}/analytics/bookmarks/${bookmarkId}/run"),
+    ("DELETE", "/ontologies/${id}/analytics/bookmarks/${bookmarkId}"),
+    ("DELETE", "/ontologies/${id}/operation-types/${operationId}"),
+    # Account creation, status changes and password reset reload the user table rather than
+    # rendering the returned row. Password reset deliberately shows no password anywhere.
+    ("POST", "/auth/users"),
+    ("PATCH", "/auth/users/${encodeURIComponent(username)}/status"),
+    ("PATCH", "/auth/users/${encodeURIComponent(username)}/role"),
+    ("POST", "/auth/users/${encodeURIComponent(username)}/reset-password"),
+    ("DELETE", "/auth/users/${encodeURIComponent(username)}"),
+    # The page reports revocation with a toast and re-reads the key list.
+    ("DELETE", "/auth/api-keys/${keyId}"),
     # Reports its outcome with a toast and refreshes; the counts are per table and the page
     # renders the table list from a separate call.
     ("POST", "/data-sources/${id}/scan"),
@@ -1202,6 +1578,28 @@ ACTION_ONLY_WRITES = (
     # that owns the list. Each returns the row it just wrote.
     ("POST", "/workflows/${workflowId}/transitions/run"),
     ("PUT", "/auth/sso/mappings"),
+    # The role table reports the save and re-reads the list; the returned row is normalised by
+    # the client but not rendered in place.
+    ("PUT", "/permissions/roles/${roleId}/capabilities"),
+    ("PUT", "/permissions/roles/${roleId}"),
+    ("DELETE", "/permissions/roles/${roleId}"),
+    # Glossary changes are reported with a toast and the table is re-read.
+    ("POST", "/ontologies/${id}/glossary"),
+    ("PUT", "/ontologies/${id}/glossary/${termId}"),
+    ("DELETE", "/ontologies/${id}/glossary/${termId}"),
+    ("POST", "/ontologies/${id}/value-types"),
+    ("PUT", "/ontologies/${id}/value-types/${valueTypeId}"),
+    ("DELETE", "/ontologies/${id}/value-types/${valueTypeId}"),
+    ("POST", "/ontologies/${id}/metrics"),
+    ("PUT", "/ontologies/${id}/metrics/${metricId}"),
+    ("DELETE", "/ontologies/${id}/metrics/${metricId}"),
+    ("POST", "/ontologies/${id}/metrics/${metricId}/certify"),
+    ("POST", "/ontologies/${id}/metrics/${metricId}/deprecate"),
+    ("POST", "/ontologies/${id}/metrics/${metricId}/restore"),
+    # Axiom declarations are reported with a toast and the table is re-read. Deletion returns
+    # only the confirmation; neither response is rendered in place.
+    ("PUT", "/ontologies/${id}/axioms"),
+    ("DELETE", "/ontologies/${id}/axioms/${encodeURIComponent(code)}"),
     ("PUT", "/ontologies/${ontologyId}/objects/${objectCode}/event-types"),
     ("PUT", "/ontologies/${ontologyId}/rules/${ruleId}"),
     ("PUT", "/tenants/${encodeURIComponent(tenant)}/quotas"),

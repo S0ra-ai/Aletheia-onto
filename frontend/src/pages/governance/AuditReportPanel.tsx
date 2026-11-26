@@ -17,7 +17,7 @@ import {
 import dayjs, { Dayjs } from 'dayjs';
 import { auditApi, ontologyApi, requestErrorMessage } from '../../api';
 import type { AuditBlockedDecision, AuditEvent, AuditFinding, AuditReport, AuditReportSection, AuditRuleEntry } from '../../types';
-import { RULE_SEVERITY } from '../../i18n/labels';
+import { DECISION_STATUS, RULE_SEVERITY } from '../../i18n/labels';
 import { useLabel, useT } from '../../i18n/locale';
 import { codedText } from '../../i18n/text';
 
@@ -344,7 +344,7 @@ const AuditReportPanel: React.FC = () => {
                   Object.entries(report.decisions.byStatus).map(([status, count]) => (
                     <div key={status} style={{ display: 'flex', justifyContent: 'space-between', padding: '2px 0' }}>
                       <Tag color={status === 'approved' ? 'green' : status === 'blocked' ? 'red' : 'default'}>
-                        {status}
+                        {label(DECISION_STATUS, status)}
                       </Tag>
                       <Text>{count}</Text>
                     </div>

@@ -57,6 +57,7 @@ from typing import Any, Sequence
 from .context import PlatformDb
 from .database import connect
 from .instance_resolver import ResolverError, validate_identifier
+from .model_lifecycle import require_editable_model
 
 logger = logging.getLogger(__name__)
 
@@ -317,11 +318,9 @@ def declare_cross_source_link(
     with connect(platform_db) as conn:
         if not entity_resolution_tables_exist(conn):
             raise EntityResolutionError("跨源对应表尚未创建，请先运行 init_entity_resolution_schema()。")
-        ontology = conn.execute("select status from ontology where id = ?", (ontology_id,)).fetchone()
-        if ontology is None:
-            raise EntityResolutionError(f"本体不存在: {ontology_id}")
-        if ontology["status"] == "published":
-            raise EntityResolutionError("已发布本体不可修改跨源对应，请派生新版本。")
+        require_editable_model(
+            conn, ontology_id, error_type=EntityResolutionError, message="已发布本体不可修改跨源对应，请派生新版本。"
+        )
         if (
             conn.execute(
                 "select id from business_object where ontology_id = ? and code = ?",

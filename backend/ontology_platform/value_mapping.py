@@ -27,6 +27,7 @@ from typing import Any
 
 from .context import PlatformDb
 from .database import connect, last_insert_id
+from .model_lifecycle import require_editable_model
 from .relations import MAPPING_VALUE_TO_STATE
 
 # `source_ref` is "table.column", `target_ref` is the semantic state name, and
@@ -65,11 +66,7 @@ def register_value_mapping(
     source_ref = _source_ref(table_name, column_name)
     evidence = json.dumps({EVIDENCE_VALUE_KEY: str(source_value)}, ensure_ascii=False)
     with connect(platform_db) as conn:
-        ontology = conn.execute("select status from ontology where id = ?", (ontology_id,)).fetchone()
-        if ontology is None:
-            raise ValueError(f"本体不存在: {ontology_id}")
-        if ontology["status"] == "published":
-            raise ValueError("已发布本体不可修改值域映射，请派生新版本。")
+        require_editable_model(conn, ontology_id, message="已发布本体不可修改值域映射，请派生新版本。")
 
         existing = conn.execute(
             """

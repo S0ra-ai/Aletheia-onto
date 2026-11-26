@@ -40,6 +40,7 @@ from typing import Any, Callable, Optional, Sequence
 
 from .database import connect
 from .instance_key import InstanceKey, parse_key_columns
+from .model_lifecycle import require_editable_model
 from .registry import Registry, RegistryError, load_entry_point_plugins
 
 logger = logging.getLogger(__name__)
@@ -445,11 +446,9 @@ def configure_object_resolver(
     """
     resolver = build_resolver(spec)
     with connect(platform_db) as conn:
-        ontology = conn.execute("select status from ontology where id = ?", (ontology_id,)).fetchone()
-        if ontology is None:
-            raise ResolverError(f"本体不存在: {ontology_id}")
-        if ontology["status"] == "published":
-            raise ResolverError("已发布本体不可修改实例解析器，请派生新版本。")
+        require_editable_model(
+            conn, ontology_id, error_type=ResolverError, message="已发布本体不可修改实例解析器，请派生新版本。"
+        )
         target = conn.execute(
             "select id from business_object where ontology_id = ? and code = ?",
             (ontology_id, object_code),

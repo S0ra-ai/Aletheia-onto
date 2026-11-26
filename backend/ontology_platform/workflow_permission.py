@@ -7,11 +7,19 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
+from .auth import (
+    CAP_ADMIN,
+    CAP_READ,
+    ROLE_CAPABILITIES,
+    role_capabilities_in_connection,
+    validate_role_capabilities,
+)
 from .config import clamp_page_size
 from .context import PlatformDb
 from .database import connect, last_insert_id
-from .events import STATE_CHANGE, EventType, record_event
-from .schema import SchemaBundle
+from .events import record_event, workflow_event_type
+from .model_lifecycle import require_editable_model
+from .schema import SchemaBundle, table_exists
 from .semantic_kernel import build_runtime, evaluate_rule_expression
 
 logger = logging.getLogger(__name__)
@@ -316,6 +324,26 @@ SCHEMA_SQL: tuple[dict[str, str], ...] = (
     },
     {
         "sqlite": """
+        create table if not exists permission_role_capability (
+            role_id integer not null references permission_role(id) on delete cascade,
+            capability text not null,
+            primary key (role_id, capability)
+        )""",
+        "postgresql": """
+        create table if not exists permission_role_capability (
+            role_id integer not null references permission_role(id) on delete cascade,
+            capability text not null,
+            primary key (role_id, capability)
+        )""",
+        "mysql": """
+        create table if not exists permission_role_capability (
+            role_id integer not null references permission_role(id) on delete cascade,
+            capability varchar(100) not null,
+            primary key (role_id, capability)
+        )""",
+    },
+    {
+        "sqlite": """
         create table if not exists permission_policy (
             id integer primary key autoincrement,
             role_id integer not null references permission_role(id) on delete cascade,
@@ -504,6 +532,24 @@ def init_workflow_and_permission_schema(conn: Any) -> None:
 # ============================================================
 
 
+def _editable_workflow(conn: Any, workflow_id: int) -> dict[str, Any]:
+    workflow = conn.execute("select * from workflow_definition where id = ?", (workflow_id,)).fetchone()
+    if workflow is None:
+        raise ValueError(f"工作流 {workflow_id} 不存在")
+    require_editable_model(conn, int(workflow["ontology_id"]))
+    workflow = conn.execute("select * from workflow_definition where id = ?", (workflow_id,)).fetchone()
+    if workflow is None:
+        raise ValueError(f"工作流 {workflow_id} 不存在")
+    return dict(workflow)
+
+
+def _audit_definition(conn: Any, actor: str, action: str, workflow_id: int, detail: dict[str, Any]) -> None:
+    conn.execute(
+        "insert into audit_log (actor, action, target_type, target_id, detail) values (?, ?, ?, ?, ?)",
+        (actor, action, "workflow", str(workflow_id), json.dumps(detail, ensure_ascii=False)),
+    )
+
+
 def create_workflow(
     platform_db: PlatformDb,
     ontology_id: int,
@@ -511,8 +557,18 @@ def create_workflow(
     name: str,
     description: str = "",
     initial_state: str = "draft",
+    *,
+    actor: str = "system",
 ) -> dict[str, Any]:
     with connect(platform_db) as conn:
+        require_editable_model(conn, ontology_id)
+        if (
+            conn.execute(
+                "select id from business_object where ontology_id = ? and code = ?", (ontology_id, object_code)
+            ).fetchone()
+            is None
+        ):
+            raise ValueError(f"业务对象不存在: {object_code}")
         conn.execute(
             "insert into workflow_definition (ontology_id, object_code, name, description, initial_state) values (?, ?, ?, ?, ?)",
             (ontology_id, object_code, name, description, initial_state),
@@ -520,6 +576,18 @@ def create_workflow(
         wf_id = last_insert_id(conn)
         _seed_default_states(conn, wf_id, initial_state)
         _seed_default_transitions(conn, wf_id)
+        _audit_definition(
+            conn,
+            actor,
+            "create_workflow",
+            wf_id,
+            {
+                "ontologyId": ontology_id,
+                "objectCode": object_code,
+                "name": name,
+                "initialState": initial_state,
+            },
+        )
         conn.commit()
         return get_workflow(platform_db, wf_id)
 
@@ -567,7 +635,7 @@ def list_workflows(platform_db: PlatformDb, ontology_id: int | None = None) -> l
         return [dict(r) for r in rows]
 
 
-def delete_workflow(platform_db: PlatformDb, workflow_id: int) -> None:
+def delete_workflow(platform_db: PlatformDb, workflow_id: int, *, actor: str = "system") -> None:
     """Delete a workflow and everything that hung off it -- recorded, like every other delete.
 
     States, transitions (with their guard expressions and review roles), instances and their
@@ -578,9 +646,7 @@ def delete_workflow(platform_db: PlatformDb, workflow_id: int) -> None:
     nothing left to count.
     """
     with connect(platform_db) as conn:
-        workflow = conn.execute("select * from workflow_definition where id = ?", (workflow_id,)).fetchone()
-        if workflow is None:
-            raise ValueError(f"工作流 {workflow_id} 不存在")
+        workflow = _editable_workflow(conn, workflow_id)
         summary = {
             "name": workflow["name"],
             "ontologyId": workflow["ontology_id"],
@@ -597,7 +663,7 @@ def delete_workflow(platform_db: PlatformDb, workflow_id: int) -> None:
         }
         conn.execute(
             "insert into audit_log (actor, action, target_type, target_id, detail) values (?, ?, ?, ?, ?)",
-            ("system", "delete_workflow", "workflow", str(workflow_id), json.dumps(summary, ensure_ascii=False)),
+            (actor, "delete_workflow", "workflow", str(workflow_id), json.dumps(summary, ensure_ascii=False)),
         )
         # In dependency order, and deliberately not left to the schema: `workflow_state` and
         # `workflow_transition` cascade, but `instance_workflow` does not -- so deleting a
@@ -629,11 +695,25 @@ def add_workflow_state(
     is_terminal: bool = False,
     color: str = "#666666",
     sort_order: int = 0,
+    *,
+    actor: str = "system",
 ) -> dict[str, Any]:
     with connect(platform_db) as conn:
+        _editable_workflow(conn, workflow_id)
         conn.execute(
             "insert into workflow_state (workflow_id, code, name, description, is_terminal, color, sort_order) values (?, ?, ?, ?, ?, ?, ?)",
             (workflow_id, code, name, description, 1 if is_terminal else 0, color, sort_order),
+        )
+        _audit_definition(
+            conn,
+            actor,
+            "add_workflow_state",
+            workflow_id,
+            {
+                "code": code,
+                "name": name,
+                "isTerminal": is_terminal,
+            },
         )
         conn.commit()
         row = conn.execute(
@@ -653,8 +733,11 @@ def add_workflow_transition(
     requires_review: bool = False,
     review_role: str = "",
     sort_order: int = 0,
+    *,
+    actor: str = "system",
 ) -> dict[str, Any]:
     with connect(platform_db) as conn:
+        _editable_workflow(conn, workflow_id)
         conn.execute(
             """insert into workflow_transition
             (workflow_id, from_state, to_state, action_code, name, guard_expression, requires_review, review_role, sort_order)
@@ -670,6 +753,20 @@ def add_workflow_transition(
                 review_role,
                 sort_order,
             ),
+        )
+        _audit_definition(
+            conn,
+            actor,
+            "add_workflow_transition",
+            workflow_id,
+            {
+                "fromState": from_state,
+                "toState": to_state,
+                "actionCode": action_code,
+                "guardExpression": guard_expression,
+                "requiresReview": requires_review,
+                "reviewRole": review_role,
+            },
         )
         conn.commit()
         row = conn.execute(
@@ -758,28 +855,20 @@ def _mirror_state_change(
     only produce a gap in history -- and on a published ontology, where declarations
     are otherwise refused, every state change would vanish.
     """
-    event_code = f"state_{action_code}" if not action_code.startswith("state_") else action_code
     # The transition's own name when there is one. This is the instance's user-facing
     # timeline, and `状态流转：submit` is half-translated in a console that says 提交审核
     # everywhere else -- the code is an internal identifier that happens to be readable.
-    label = action_name or action_code
+    event_type = workflow_event_type(object_code, action_code, action_name)
     try:
         record_event(
             platform_db,
             ontology_id,
             object_code,
             instance_id,
-            event_code,
+            event_type.code,
             payload={"fromState": from_state, "toState": to_state, "reason": reason},
             actor=actor,
-            declare_if_missing=EventType(
-                code=event_code,
-                name=f"状态流转：{label}",
-                object_code=object_code,
-                category=STATE_CHANGE,
-                payload_fields=["fromState", "toState", "reason"],
-                description="由工作流流转自动记录。",
-            ),
+            declare_if_missing=event_type,
         )
     except Exception as error:
         logger.warning("状态流转事件记录失败（流转本身已生效）: %s", error)
@@ -1005,21 +1094,310 @@ def create_role(
     name: str,
     description: str = "",
     is_system: bool = False,
+    capabilities: Any = None,
+    actor: str = "system",
 ) -> dict[str, Any]:
+    role_code = (code or "").strip()
+    role_name = (name or "").strip()
+    if not role_code:
+        raise ValueError("角色编码不能为空。")
+    if not role_name:
+        raise ValueError("角色名称不能为空。")
+    granted = validate_role_capabilities(capabilities if capabilities is not None else {CAP_READ})
     with connect(platform_db) as conn:
+        existing = conn.execute("select id from permission_role where code = ?", (role_code,)).fetchone()
+        if existing is not None:
+            raise ValueError(f"角色已存在: {role_code}")
         conn.execute(
             "insert into permission_role (code, name, description, is_system) values (?, ?, ?, ?)",
-            (code, name, description, 1 if is_system else 0),
+            (role_code, role_name, description, 1 if is_system else 0),
         )
         rid = last_insert_id(conn)
+        conn.executemany(
+            "insert into permission_role_capability (role_id, capability) values (?, ?)",
+            [(rid, capability) for capability in sorted(granted)],
+        )
+        conn.execute(
+            "insert into audit_log (actor, action, target_type, target_id, detail) values (?, ?, ?, ?, ?)",
+            (
+                actor,
+                "create_role",
+                "permission_role",
+                str(rid),
+                json.dumps(
+                    {"code": role_code, "capabilities": sorted(granted)},
+                    ensure_ascii=False,
+                ),
+            ),
+        )
         conn.commit()
         row = conn.execute("select * from permission_role where id = ?", (rid,)).fetchone()
-        return dict(row)
+        return {
+            **dict(row),
+            "capabilities": sorted(granted),
+            "editable": not int(row["is_system"] or 0) and role_code not in ROLE_CAPABILITIES,
+            **_role_usage_counts(conn, int(rid), role_code),
+        }
 
 
 def list_roles(platform_db: PlatformDb) -> list[dict[str, Any]]:
     with connect(platform_db) as conn:
-        return [dict(r) for r in conn.execute("select * from permission_role order by id").fetchall()]
+        return [
+            {
+                **dict(row),
+                "capabilities": sorted(role_capabilities_in_connection(conn, str(row["code"]))),
+                "editable": bool(not int(row["is_system"] or 0) and str(row["code"]) not in ROLE_CAPABILITIES),
+                **_role_usage_counts(conn, int(row["id"]), str(row["code"])),
+            }
+            for row in conn.execute("select * from permission_role order by id").fetchall()
+        ]
+
+
+def _role_usage_counts(conn: Any, role_id: int, role_code: str) -> dict[str, int]:
+    """How a role is referenced, split by what an administrator must change first.
+
+    Revoked and expired keys keep their historical role label but cannot authenticate, so
+    they do not make a role undeletable forever.
+    """
+    users = 0
+    if table_exists(conn, "platform_user"):
+        users = int(
+            conn.execute(
+                "select count(*) as count from platform_user where role_code = ?",
+                (role_code,),
+            ).fetchone()["count"]
+        )
+    api_keys = 0
+    if table_exists(conn, "platform_api_key"):
+        api_keys = int(
+            conn.execute(
+                "select count(*) as count from platform_api_key where role_code = ? and revoked = 0 and expires_at > ?",
+                (role_code, _now()),
+            ).fetchone()["count"]
+        )
+    sso_mappings = 0
+    if table_exists(conn, "sso_group_mapping"):
+        sso_mappings = int(
+            conn.execute(
+                "select count(*) as count from sso_group_mapping where role_code = ?",
+                (role_code,),
+            ).fetchone()["count"]
+        )
+    policies = int(
+        conn.execute(
+            "select count(*) as count from permission_policy where role_id = ?",
+            (role_id,),
+        ).fetchone()["count"]
+    )
+    tool_authorizations = int(
+        conn.execute(
+            "select count(*) as count from tool_authorization where role_id = ?",
+            (role_id,),
+        ).fetchone()["count"]
+    )
+    return {
+        "userCount": users,
+        "apiKeyCount": api_keys,
+        "ssoMappingCount": sso_mappings,
+        "policyCount": policies,
+        "toolAuthorizationCount": tool_authorizations,
+    }
+
+
+def update_role_capabilities(
+    platform_db: PlatformDb,
+    role_id: int,
+    capabilities: Any,
+    actor: str = "system",
+    actor_role_code: str = "",
+) -> dict[str, Any]:
+    """Replace a custom role's grants without changing its member assignments."""
+    granted = validate_role_capabilities(capabilities)
+    with connect(platform_db) as conn:
+        row = conn.execute(
+            "select * from permission_role where id = ?",
+            (role_id,),
+        ).fetchone()
+        if row is None:
+            raise ValueError(f"角色不存在: {role_id}")
+        if int(row["is_system"] or 0) or str(row["code"]) in ROLE_CAPABILITIES:
+            raise ValueError(f"内置或系统角色的权限不能修改: {row['code']}")
+        if str(row["code"]) == actor_role_code and CAP_ADMIN not in granted:
+            raise ValueError("不能移除当前登录账号角色中的平台管理能力。")
+        before = role_capabilities_in_connection(conn, str(row["code"]))
+        conn.execute("delete from permission_role_capability where role_id = ?", (role_id,))
+        conn.executemany(
+            "insert into permission_role_capability (role_id, capability) values (?, ?)",
+            [(role_id, capability) for capability in sorted(granted)],
+        )
+        conn.execute(
+            "insert into audit_log (actor, action, target_type, target_id, detail) values (?, ?, ?, ?, ?)",
+            (
+                actor,
+                "update_role_capabilities",
+                "permission_role",
+                str(role_id),
+                json.dumps(
+                    {
+                        "code": row["code"],
+                        "before": sorted(before),
+                        "after": sorted(granted),
+                    },
+                    ensure_ascii=False,
+                ),
+            ),
+        )
+        return {
+            **dict(row),
+            "capabilities": sorted(granted),
+            "editable": not int(row["is_system"] or 0),
+            **_role_usage_counts(conn, role_id, str(row["code"])),
+        }
+
+
+def update_role(
+    platform_db: PlatformDb,
+    role_id: int,
+    name: str,
+    description: str,
+    capabilities: Any,
+    actor: str = "system",
+    actor_role_code: str = "",
+) -> dict[str, Any]:
+    """Replace a custom role's metadata and grants in one transaction."""
+    role_name = (name or "").strip()
+    if not role_name:
+        raise ValueError("角色名称不能为空。")
+    granted = validate_role_capabilities(capabilities)
+    with connect(platform_db) as conn:
+        row = conn.execute(
+            "select * from permission_role where id = ?",
+            (role_id,),
+        ).fetchone()
+        if row is None:
+            raise ValueError(f"角色不存在: {role_id}")
+        if int(row["is_system"] or 0) or str(row["code"]) in ROLE_CAPABILITIES:
+            raise ValueError(f"内置或系统角色的权限不能修改: {row['code']}")
+        before = role_capabilities_in_connection(conn, str(row["code"]))
+        if str(row["code"]) == actor_role_code and CAP_ADMIN not in granted and CAP_ADMIN in before:
+            raise ValueError("不能移除当前登录账号角色中的平台管理能力。")
+        conn.execute(
+            "update permission_role set name = ?, description = ? where id = ?",
+            (role_name, description or "", role_id),
+        )
+        conn.execute("delete from permission_role_capability where role_id = ?", (role_id,))
+        conn.executemany(
+            "insert into permission_role_capability (role_id, capability) values (?, ?)",
+            [(role_id, capability) for capability in sorted(granted)],
+        )
+        conn.execute(
+            "insert into audit_log (actor, action, target_type, target_id, detail) values (?, ?, ?, ?, ?)",
+            (
+                actor,
+                "update_role",
+                "permission_role",
+                str(role_id),
+                json.dumps(
+                    {
+                        "code": row["code"],
+                        "nameBefore": row["name"],
+                        "nameAfter": role_name,
+                        "capabilitiesBefore": sorted(before),
+                        "capabilitiesAfter": sorted(granted),
+                    },
+                    ensure_ascii=False,
+                ),
+            ),
+        )
+        updated = conn.execute("select * from permission_role where id = ?", (role_id,)).fetchone()
+        return {
+            **dict(updated),
+            "capabilities": sorted(granted),
+            "editable": True,
+            **_role_usage_counts(conn, role_id, str(updated["code"])),
+        }
+
+
+def delete_role(platform_db: PlatformDb, role_id: int, actor: str = "system") -> dict[str, Any]:
+    """Delete an unused custom role and report the configuration rows removed with it.
+
+    Policy and tool-authorization counts are deliberately re-read inside this transaction.
+    The counts shown by the role list are advisory: another request can attach a policy
+    between that read and this delete, so the response reports what this transaction removed.
+    """
+    with connect(platform_db) as conn:
+        row = conn.execute(
+            "select * from permission_role where id = ?",
+            (role_id,),
+        ).fetchone()
+        if row is None:
+            raise ValueError(f"角色不存在: {role_id}")
+        if int(row["is_system"] or 0) or str(row["code"]) in ROLE_CAPABILITIES:
+            raise ValueError(f"内置或系统角色的权限不能修改: {row['code']}")
+        usage = _role_usage_counts(conn, role_id, str(row["code"]))
+        if usage["userCount"] or usage["apiKeyCount"] or usage["ssoMappingCount"]:
+            raise ValueError(
+                "角色仍被使用: 用户 {users}、有效 API Key {apiKeys}、SSO 映射 {ssoMappings}".format(
+                    users=usage["userCount"],
+                    apiKeys=usage["apiKeyCount"],
+                    ssoMappings=usage["ssoMappingCount"],
+                )
+            )
+        deleted_policies = int(
+            conn.execute(
+                "select count(*) from permission_policy where role_id = ?",
+                (role_id,),
+            ).fetchone()[0]
+        )
+        deleted_tools = int(
+            conn.execute(
+                "select count(*) from tool_authorization where role_id = ?",
+                (role_id,),
+            ).fetchone()[0]
+        )
+        conn.execute("delete from permission_role where id = ?", (role_id,))
+        conn.execute(
+            "insert into audit_log (actor, action, target_type, target_id, detail) values (?, ?, ?, ?, ?)",
+            (
+                actor,
+                "delete_role",
+                "permission_role",
+                str(role_id),
+                json.dumps(
+                    {
+                        "code": row["code"],
+                        "name": row["name"],
+                        "deletedPolicies": deleted_policies,
+                        "deletedToolAuthorizations": deleted_tools,
+                    },
+                    ensure_ascii=False,
+                ),
+            ),
+        )
+        return {
+            "deleted": True,
+            "roleCode": row["code"],
+            "deletedPolicies": deleted_policies,
+            "deletedToolAuthorizations": deleted_tools,
+        }
+
+
+def _seed_role_capabilities(
+    conn: Any,
+    role_id: int,
+    capabilities: frozenset[str],
+) -> None:
+    """Backfill a built-in role without overwriting an administrator's explicit grants."""
+    existing = conn.execute(
+        "select count(*) from permission_role_capability where role_id = ?",
+        (role_id,),
+    ).fetchone()[0]
+    if int(existing):
+        return
+    conn.executemany(
+        "insert into permission_role_capability (role_id, capability) values (?, ?)",
+        [(role_id, capability) for capability in sorted(capabilities)],
+    )
 
 
 def upsert_permission_policy(
@@ -1384,6 +1762,9 @@ def review_tool_execution(
     if decision not in ("approved", "rejected"):
         raise ValueError("decision 必须是 approved 或 rejected")
     with connect(platform_db) as conn:
+        existing = conn.execute("select id from tool_execution_log where id = ?", (log_id,)).fetchone()
+        if existing is None:
+            raise ValueError(f"工具执行记录不存在: {log_id}")
         conn.execute(
             "update tool_execution_log set reviewed_by = ?, reviewed_at = ?, review_decision = ? where id = ?",
             (reviewer, _now(), decision, log_id),
@@ -1415,6 +1796,7 @@ def seed_default_tools(platform_db: PlatformDb) -> None:
 def seed_default_roles_and_policies(platform_db: PlatformDb) -> None:
     roles = [
         ("admin", "系统管理员", "拥有所有权限", True),
+        ("ontology_engineer", "本体工程师", "可建模、审核并发布本体版本", False),
         ("business_expert", "业务专家", "可查看和审核业务对象", False),
         ("analyst", "分析师", "只读访问业务数据", False),
         ("operator", "操作员", "可执行业务操作", False),
@@ -1423,7 +1805,14 @@ def seed_default_roles_and_policies(platform_db: PlatformDb) -> None:
     role_ids = {}
     for code, name, desc, is_sys in roles:
         try:
-            r = create_role(platform_db, code, name, desc, is_sys)
+            r = create_role(
+                platform_db,
+                code,
+                name,
+                desc,
+                is_sys,
+                capabilities=ROLE_CAPABILITIES[code],
+            )
             role_ids[code] = r["id"]
         except Exception as error:
             logger.debug("角色 %s 已存在或创建失败: %s", code, error)
@@ -1431,6 +1820,7 @@ def seed_default_roles_and_policies(platform_db: PlatformDb) -> None:
                 row = conn.execute("select id from permission_role where code = ?", (code,)).fetchone()
                 if row:
                     role_ids[code] = int(row["id"])
+                    _seed_role_capabilities(conn, int(row["id"]), ROLE_CAPABILITIES[code])
 
     # Seed policies for the business objects that are actually modelled, so the
     # defaults follow whichever domain was onboarded instead of a built-in list.
@@ -1447,6 +1837,7 @@ def seed_default_roles_and_policies(platform_db: PlatformDb) -> None:
     # read, write, execute, delete
     role_permissions: dict[str, tuple[bool, bool, bool, bool]] = {
         "admin": (True, True, True, True),
+        "ontology_engineer": (True, True, False, False),
         "business_expert": (True, True, False, False),
         "analyst": (True, False, False, False),
         "operator": (True, False, True, False),

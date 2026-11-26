@@ -24,7 +24,7 @@ export const NORMALISED_FIELDS = {
  * to a subset relation rather than an equality: every key written must exist on the type.
  */
 export const NORMALISED_OVERRIDES = {
-  PermissionRole: ['isSystem', 'createdAt'] as const,
+  PermissionRole: ['isSystem', 'createdAt', 'capabilities', 'editable', 'userCount', 'apiKeyCount', 'ssoMappingCount', 'policyCount', 'toolAuthorizationCount'] as const,
   ToolExecutionLog: ['toolId', 'toolCode', 'agentRole', 'objectCode', 'instanceId', 'inputArgs', 'resultSummary', 'durationMs', 'requiresReview', 'reviewedBy', 'reviewedAt', 'reviewDecision', 'createdAt'] as const,
   WorkflowDefinition: ['ontologyId', 'objectCode', 'initialState', 'createdAt', 'states', 'transitions'] as const,
   WorkflowInstance: ['workflowId', 'objectCode', 'instanceId', 'currentState'] as const,

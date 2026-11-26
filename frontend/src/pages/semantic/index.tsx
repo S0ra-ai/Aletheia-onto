@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Card, Form, Input, Button, Typography, Alert, Descriptions, Tag, Divider, message, Tabs, Switch, Table, Space } from 'antd';
 import { SearchOutlined, BugOutlined, RocketOutlined, AuditOutlined, MessageOutlined } from '@ant-design/icons';
 import { automationApi, requestErrorMessage, semanticApi } from '../../api';
-import { CONSISTENCY_STATUS, DECISION_STATUS, EXECUTION_STATUS, NEXT_ACTION } from '../../i18n/labels';
+import { CONSISTENCY_STATUS, DECISION_STATUS, EXECUTION_STATUS, NEXT_ACTION, NL_INTENT } from '../../i18n/labels';
 import { useLabel, useLocale, useT } from '../../i18n/locale';
 import type { InstanceExplainAttribute, InstanceExplainResult, InstanceAssessResult, OperationPreflightResult, OperationExecuteResult, DecisionConsistencyResult, NaturalLanguageQueryResult } from '../../types';
 import { useSearchParams } from 'react-router-dom';
@@ -321,7 +321,7 @@ const recommendationText = (source: { recommendation?: string; recommendationCod
                 />
                 <Divider />
                 <Descriptions column={3}>
-                  <Descriptions.Item label={t('semantic.intent')}>{naturalLanguageResult.intent}</Descriptions.Item>
+                  <Descriptions.Item label={t('semantic.intent')}>{label(NL_INTENT, naturalLanguageResult.intent)}</Descriptions.Item>
                   <Descriptions.Item label={t('semantic.confidence')}>{Math.round(naturalLanguageResult.confidence * 100)}%</Descriptions.Item>
                   <Descriptions.Item label={t('semantic.ontologyId')}>{naturalLanguageResult.resolved.ontologyId}</Descriptions.Item>
                   <Descriptions.Item label={t('semantic.dataSourceId')}>{naturalLanguageResult.resolved.dataSourceId || '-'}</Descriptions.Item>

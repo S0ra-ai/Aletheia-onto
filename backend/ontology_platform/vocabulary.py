@@ -24,6 +24,7 @@ from typing import Any, Optional
 from .context import PlatformDb
 from .database import connect
 from .industry_blueprints import list_industry_blueprints
+from .schema import table_exists
 
 
 @dataclass(frozen=True)
@@ -37,6 +38,7 @@ class ObjectTerm:
     data_source_id: Optional[int] = None
     source_table: str = ""
     instance_count_hint: int = 0
+    aliases: tuple[str, ...] = ()
 
     @property
     def label(self) -> str:
@@ -73,11 +75,17 @@ class DomainVocabulary:
     # -- Detection --
 
     def detect(self, text: str) -> Optional[ObjectTerm]:
+        match = self.detect_match(text)
+        return match[0] if match is not None else None
+
+    def detect_match(self, text: str) -> Optional[tuple[ObjectTerm, str, str]]:
         """Find the business object a question refers to.
 
         Matching is ordered from most to least specific: an explicit code, then
-        the display label, then a loose token match. Longer labels are tried
-        first so "付款计划" is preferred over a hypothetical "付款".
+        the display label, then a registered alias, then the source table. Longer
+        labels and aliases are tried first so "付款计划" is preferred over a
+        hypothetical "付款". The returned kind is what the preview shows: a match
+        through a deprecated department term should not look like a canonical one.
         """
         if not text:
             return None
@@ -85,17 +93,29 @@ class DomainVocabulary:
 
         for term in sorted(self.objects, key=lambda item: len(item.code), reverse=True):
             if term.code and re.search(rf"\b{re.escape(term.code)}\b", lowered):
-                return term
+                return term, "code", term.code
 
         for term in sorted(self.objects, key=lambda item: len(item.name or ""), reverse=True):
             if term.name and term.name in text:
-                return term
+                return term, "name", term.name
+
+        alias_candidates = [
+            (len(alias), term, alias)
+            for term in self.objects
+            for alias in term.aliases
+            if alias and alias.lower() in lowered
+        ]
+        if alias_candidates:
+            # Longest alias wins; equal lengths keep the vocabulary's stable order rather
+            # than the accidental order of a set or dictionary.
+            _, term, alias = max(alias_candidates, key=lambda item: item[0])
+            return term, "alias", alias
 
         # Fall back to the source table name, which is what a technical user
         # may well type instead of the business label.
         for term in sorted(self.objects, key=lambda item: len(item.source_table or ""), reverse=True):
             if term.source_table and term.source_table.lower() in lowered:
-                return term
+                return term, "table", term.source_table
 
         return None
 
@@ -160,6 +180,23 @@ def load_vocabulary(
             params,
         ).fetchall()
 
+        alias_map: dict[tuple[int, str], list[str]] = {}
+        data_source_ids = {int(row["data_source_id"]) for row in rows if row["data_source_id"] is not None}
+        if data_source_ids and table_exists(conn, "glossary_term"):
+            placeholders = ",".join("?" for _ in data_source_ids)
+            alias_rows = conn.execute(
+                f"""
+                select data_source_id, object_code, term
+                from glossary_term
+                where status = 'active' and data_source_id in ({placeholders})
+                order by weight desc, length(term) desc, id
+                """,
+                tuple(sorted(data_source_ids)),
+            ).fetchall()
+            for alias_row in alias_rows:
+                key = (int(alias_row["data_source_id"]), str(alias_row["object_code"]))
+                alias_map.setdefault(key, []).append(str(alias_row["term"]))
+
     objects = tuple(
         ObjectTerm(
             ontology_id=int(row["ontology_id"]),
@@ -171,6 +208,14 @@ def load_vocabulary(
             # Richer objects (more relations and rules) are better defaults than
             # an arbitrary alphabetical first pick.
             instance_count_hint=int(row["relation_count"] or 0) + int(row["rule_count"] or 0),
+            aliases=tuple(
+                alias_map.get(
+                    (int(row["data_source_id"]), str(row["code"])),
+                    [],
+                )
+            )
+            if row["data_source_id"] is not None
+            else (),
         )
         for row in rows
     )

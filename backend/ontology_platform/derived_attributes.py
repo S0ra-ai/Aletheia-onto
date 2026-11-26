@@ -63,6 +63,7 @@ from typing import Any, Optional, Protocol
 
 from .context import PlatformDb
 from .database import connect
+from .model_lifecycle import require_editable_model
 
 logger = logging.getLogger(__name__)
 
@@ -470,11 +471,9 @@ def define_derived_attribute(
     """
     spec.validate()
     with connect(platform_db) as conn:
-        ontology = conn.execute("select status from ontology where id = ?", (ontology_id,)).fetchone()
-        if ontology is None:
-            raise DerivedAttributeError(f"本体不存在: {ontology_id}")
-        if ontology["status"] == "published":
-            raise DerivedAttributeError("已发布本体不可修改派生属性，请派生新版本。")
+        require_editable_model(
+            conn, ontology_id, error_type=DerivedAttributeError, message="已发布本体不可修改派生属性，请派生新版本。"
+        )
         business_object = conn.execute(
             "select id from business_object where ontology_id = ? and code = ?",
             (ontology_id, object_code),
@@ -544,11 +543,9 @@ def set_attribute_unit(
     if unit:
         get_unit(unit)
     with connect(platform_db) as conn:
-        ontology = conn.execute("select status from ontology where id = ?", (ontology_id,)).fetchone()
-        if ontology is None:
-            raise DerivedAttributeError(f"本体不存在: {ontology_id}")
-        if ontology["status"] == "published":
-            raise DerivedAttributeError("已发布本体不可修改属性单位，请派生新版本。")
+        require_editable_model(
+            conn, ontology_id, error_type=DerivedAttributeError, message="已发布本体不可修改属性单位，请派生新版本。"
+        )
         row = conn.execute(
             """
             select ba.id from business_attribute ba

@@ -627,6 +627,14 @@ CLI_INVOCATIONS: tuple[tuple[tuple[str, ...], set[int]], ...] = (
     (("export", "1", "--format", "shacl"), {0}),
     (("audit", "--start", "2020-01-01", "--end", "2030-01-01"), {0, 1}),
     (("codegen", "1", "--allow-draft"), {0, 1}),
+    (("bundle-export", "1", "--output", "{tmp}/bundle.json"), {0, 1}),
+    (("bundle-import", "{tmp}/bundle.json", "--version", "9.0.0"), {1}),
+    (("api-key-list",), {0}),
+    (
+        ("api-key-create", "routed-key", "--role", "analyst", "--expires-days", "1", "--actor", "tester"),
+        {0},
+    ),
+    (("api-key-revoke", "1", "--actor", "tester"), {0}),
     (("passwd", "--username", "admin", "--password", "Routed-Passw0rd!x"), {0}),
     (("new", "routed_project", "--directory", "{tmp}/routed", "--domain", "测试"), {0}),
     (("new", "bad-name", "--directory", "{tmp}/bad"), {1}),  # a message, not a traceback
@@ -678,7 +686,8 @@ def test_the_walk_covers_every_subcommand_the_parser_declares() -> None:
     # `init` and `demo` build the instance every other invocation runs against, and are
     # asserted there; `connect` is run twice above, the second time on an already-registered
     # source. `serve` blocks, and the CI quickstart job starts it and talks to it over HTTP.
-    accounted_for = {"serve", "init", "demo", "connect"}
+    # `mcp` also blocks: it is a stdio protocol loop, exercised by `test_mcp_server.py`.
+    accounted_for = {"serve", "init", "demo", "connect", "mcp"}
     assert subcommands, "没有从 parser 里枚举到任何子命令，枚举方式或已失效"
     assert subcommands - walked == accounted_for, (
         f"以下子命令既没有被走查，也不在已记账的名单里：{sorted(subcommands - walked - accounted_for)}"

@@ -24,15 +24,22 @@ from pydantic import BaseModel
 from .. import http_runtime
 from ..access_policy import PUBLIC_PATHS, describe_policy
 from ..auth import (
-    ROLE_CAPABILITIES,
+    ApiKeyError,
     AuthenticationError,
     Principal,
     change_password,
+    change_user_role,
     count_users,
+    create_api_key,
     create_user,
+    delete_user,
+    list_api_keys,
     list_users,
     login,
     logout,
+    reset_password,
+    revoke_api_key,
+    role_capability_map,
     set_user_status,
 )
 from ..http_runtime import bearer_token, current_principal, platform_db
@@ -75,9 +82,28 @@ class UserStatusUpdate(BaseModel):
     status: str
 
 
+class UserPasswordReset(BaseModel):
+    newPassword: str
+
+
+class UserRoleUpdate(BaseModel):
+    roleCode: str
+
+
 class PasswordChange(BaseModel):
     currentPassword: str
     newPassword: str
+
+
+class ApiKeyCreate(BaseModel):
+    name: str
+    roleCode: str = "analyst"
+    expiresDays: int = 365
+
+
+def _require_user_session(principal: Principal) -> None:
+    if principal.credential_type == "api_key":
+        raise HTTPException(status_code=400, detail="该操作需要用户会话，API Key 不能执行。")
 
 
 @router.post("/auth/login")
@@ -91,7 +117,11 @@ def auth_login(payload: LoginCreate) -> dict[str, object]:
 
 
 @router.post("/auth/logout")
-def auth_logout(request: Request) -> dict[str, object]:
+def auth_logout(
+    request: Request,
+    principal: Principal = Depends(current_principal),
+) -> dict[str, object]:
+    _require_user_session(principal)
     return logout(platform_db(), bearer_token(request))
 
 
@@ -105,12 +135,46 @@ def auth_change_password(
     payload: PasswordChange,
     principal: Principal = Depends(current_principal),
 ) -> dict[str, object]:
+    _require_user_session(principal)
     try:
         return change_password(platform_db(), principal.username, payload.currentPassword, payload.newPassword)
     except AuthenticationError as error:
         raise HTTPException(status_code=401, detail=str(error)) from error
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
+
+
+@router.get("/auth/api-keys")
+def auth_list_api_keys() -> dict[str, object]:
+    return {"items": list_api_keys(platform_db()), "roles": sorted(role_capability_map(platform_db()))}
+
+
+@router.post("/auth/api-keys", status_code=201)
+def auth_create_api_key(
+    payload: ApiKeyCreate,
+    principal: Principal = Depends(current_principal),
+) -> dict[str, object]:
+    try:
+        return create_api_key(
+            platform_db(),
+            payload.name,
+            payload.roleCode,
+            expires_days=payload.expiresDays,
+            actor=principal.actor,
+        )
+    except ApiKeyError as error:
+        raise HTTPException(status_code=error.status, detail=str(error)) from error
+
+
+@router.delete("/auth/api-keys/{key_id}")
+def auth_revoke_api_key(
+    key_id: int,
+    principal: Principal = Depends(current_principal),
+) -> dict[str, object]:
+    try:
+        return revoke_api_key(platform_db(), key_id, principal.actor)
+    except ApiKeyError as error:
+        raise HTTPException(status_code=error.status, detail=str(error)) from error
 
 
 @router.get("/auth/users")
@@ -120,7 +184,7 @@ def auth_list_users(limit: Optional[int] = None, offset: int = 0) -> dict[str, o
     total = count_users(platform_db()) if resolved_limit is not None else len(items)
     return {
         "items": items,
-        "roles": sorted(ROLE_CAPABILITIES),
+        "roles": sorted(role_capability_map(platform_db())),
         "pagination": page_block(limit=resolved_limit, offset=resolved_offset, total=total, returned=len(items)),
     }
 
@@ -155,6 +219,48 @@ def auth_set_user_status(
         raise HTTPException(status_code=400, detail=str(error)) from error
 
 
+@router.patch("/auth/users/{username}/role")
+def auth_change_user_role(
+    username: str,
+    payload: UserRoleUpdate,
+    principal: Principal = Depends(current_principal),
+) -> dict[str, object]:
+    try:
+        return change_user_role(
+            platform_db(),
+            username,
+            payload.roleCode,
+            actor=principal.actor,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+
+@router.post("/auth/users/{username}/reset-password")
+def auth_reset_user_password(
+    username: str,
+    payload: UserPasswordReset,
+    principal: Principal = Depends(current_principal),
+) -> dict[str, object]:
+    _require_user_session(principal)
+    try:
+        return reset_password(platform_db(), username, payload.newPassword, actor=principal.actor)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+
+@router.delete("/auth/users/{username}")
+def auth_delete_user(
+    username: str,
+    principal: Principal = Depends(current_principal),
+) -> dict[str, object]:
+    _require_user_session(principal)
+    try:
+        return delete_user(platform_db(), username, actor=principal.actor)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+
 @router.get("/auth/access-policy")
 def auth_access_policy() -> dict[str, object]:
     """Effective route-to-capability policy, for review."""
@@ -164,7 +270,7 @@ def auth_access_policy() -> dict[str, object]:
         # stale copy here would report "on" while the middleware ran with it off, which
         # is worse than not reporting it at all.
         "authEnabled": http_runtime.AUTH_ENABLED,
-        "roles": {role: sorted(caps) for role, caps in ROLE_CAPABILITIES.items()},
+        "roles": {role: sorted(caps) for role, caps in role_capability_map(platform_db()).items()},
         "rules": describe_policy(),
         "publicPaths": sorted(PUBLIC_PATHS),
     }

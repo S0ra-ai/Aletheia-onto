@@ -55,6 +55,7 @@ from .context import PlatformDb
 from .database import connect
 from .instance_resolver import ResolverError
 from .instance_resolver import validate_identifier as _validate_sql_identifier
+from .model_lifecycle import require_editable_model
 from .schema import ColumnAddition, SchemaBundle, table_exists
 
 logger = logging.getLogger(__name__)
@@ -312,11 +313,9 @@ def define_aggregate(
     """
     spec.validate()
     with connect(platform_db) as conn:
-        ontology = conn.execute("select status from ontology where id = ?", (ontology_id,)).fetchone()
-        if ontology is None:
-            raise AggregationError(f"本体不存在: {ontology_id}")
-        if ontology["status"] == "published":
-            raise AggregationError("已发布本体不可修改聚合定义，请派生新版本。")
+        require_editable_model(
+            conn, ontology_id, error_type=AggregationError, message="已发布本体不可修改聚合定义，请派生新版本。"
+        )
         if spec.target_data_source_id and (
             conn.execute("select id from data_source where id = ?", (spec.target_data_source_id,)).fetchone() is None
         ):

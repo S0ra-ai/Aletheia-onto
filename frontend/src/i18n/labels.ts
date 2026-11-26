@@ -27,6 +27,33 @@ export interface LabelEntry {
 
 export type LabelMap = Record<string, LabelEntry>;
 
+export const MODEL_COMPARISON_KIND: LabelMap = {
+  ontology: { zh: '本体信息', en: 'Ontology metadata' },
+  objects: { zh: '业务对象', en: 'Business objects' },
+  attributes: { zh: '属性', en: 'Attributes' },
+  relations: { zh: '关系', en: 'Relations' },
+  mappings: { zh: '语义映射', en: 'Semantic mappings' },
+  rules: { zh: '业务规则', en: 'Business rules' },
+  aggregates: { zh: '跨对象聚合', en: 'Cross-object aggregates' },
+  axioms: { zh: '公理', en: 'Axioms' },
+  eventTypes: { zh: '事件类型', en: 'Event types' },
+  crossSourceLinks: { zh: '跨源关联', en: 'Cross-source links' },
+  workflows: { zh: '工作流', en: 'Workflows' },
+  workflowStates: { zh: '工作流状态', en: 'Workflow states' },
+  workflowTransitions: { zh: '工作流流转', en: 'Workflow transitions' },
+  knowledgeDocuments: { zh: '知识文档', en: 'Knowledge documents' },
+  knowledgeEntries: { zh: '知识条目', en: 'Knowledge entries' },
+  permissionPolicies: { zh: '权限策略', en: 'Permission policies' },
+  metrics: { zh: '指标口径', en: 'Metric definitions' },
+  operationTypes: { zh: '操作类型', en: 'Operation types' },
+};
+
+export const MODEL_COMPARISON_CHANGE: LabelMap = {
+  added: { zh: '新增', en: 'Added' },
+  removed: { zh: '删除', en: 'Removed' },
+  modified: { zh: '修改', en: 'Modified' },
+};
+
 /** The values `governance.VALID_ONTOLOGY_STATUSES` accepts. */
 export const ONTOLOGY_STATUS: LabelMap = {
   draft: { zh: '草案', en: 'Draft' },
@@ -147,6 +174,135 @@ export const CALL_STATUS: LabelMap = {
   error: { zh: '失败', en: 'Failed' },
 };
 
+/** The vocabulary of registered agent tools. */
+export const TOOL_TYPE: LabelMap = {
+  function: { zh: '功能', en: 'Function' },
+  query: { zh: '查询', en: 'Query' },
+  mutation: { zh: '变更', en: 'Mutation' },
+};
+
+export const TOOL_RISK: LabelMap = {
+  low: { zh: '低风险', en: 'Low risk' },
+  medium: { zh: '中风险', en: 'Medium risk' },
+  high: { zh: '高风险', en: 'High risk' },
+};
+
+export const TOOL_STATUS: LabelMap = {
+  active: { zh: '启用', en: 'Active' },
+};
+
+export const TOOL_REVIEW_STATUS: LabelMap = {
+  pending: { zh: '待审核', en: 'Pending review' },
+  approved: { zh: '已通过', en: 'Approved' },
+  rejected: { zh: '已驳回', en: 'Rejected' },
+};
+
+export const API_KEY_STATUS: LabelMap = {
+  active: { zh: '有效', en: 'Active' },
+  expired: { zh: '已过期', en: 'Expired' },
+  revoked: { zh: '已吊销', en: 'Revoked' },
+};
+
+export const USER_STATUS: LabelMap = {
+  active: { zh: '启用', en: 'Active' },
+  disabled: { zh: '已禁用', en: 'Disabled' },
+};
+
+export const GLOSSARY_KIND: LabelMap = {
+  synonym: { zh: '同义词', en: 'Synonym' },
+  abbreviation: { zh: '缩写', en: 'Abbreviation' },
+  legacy: { zh: '旧称', en: 'Former name' },
+  alias: { zh: '别名', en: 'Alias' },
+  english: { zh: '英文名', en: 'English name' },
+  pinyin: { zh: '拼音', en: 'Pinyin' },
+  misspelling: { zh: '常见错拼', en: 'Common misspelling' },
+};
+
+export const GLOSSARY_STATUS: LabelMap = {
+  active: { zh: '启用中', en: 'Active' },
+  disabled: { zh: '已停用', en: 'Disabled' },
+};
+
+export const VALUE_TYPE_STATUS: LabelMap = {
+  active: { zh: '启用中', en: 'Active' },
+  archived: { zh: '已停用', en: 'Archived' },
+};
+
+export const METRIC_STATUS: LabelMap = {
+  draft: { zh: '草案', en: 'Draft' },
+  certified: { zh: '已认证', en: 'Certified' },
+  deprecated: { zh: '已弃用', en: 'Deprecated' },
+};
+
+export const METRIC_AGGREGATION: LabelMap = {
+  count: { zh: '计数', en: 'Count' },
+  count_distinct: { zh: '去重计数', en: 'Distinct count' },
+  sum: { zh: '求和', en: 'Sum' },
+  avg: { zh: '平均', en: 'Average' },
+  min: { zh: '最小', en: 'Minimum' },
+  max: { zh: '最大', en: 'Maximum' },
+};
+
+
+export const OPERATION_TYPE: LabelMap = {
+  create: { zh: '创建', en: 'Create' },
+  update: { zh: '修改', en: 'Update' },
+  delete: { zh: '删除', en: 'Delete' },
+  transition: { zh: '状态流转', en: 'Transition' },
+  query: { zh: '查询', en: 'Query' },
+  action: { zh: '业务动作', en: 'Action' },
+};
+
+export const OPERATION_BINDING_STATUS: LabelMap = {
+  ready: { zh: '已绑定', en: 'Bound' },
+  candidate: { zh: '仅有候选', en: 'Candidate only' },
+  review_required: { zh: '需复核', en: 'Review required' },
+  unbound: { zh: '未绑定', en: 'Unbound' },
+  ambiguous: { zh: '绑定不唯一', en: 'Ambiguous' },
+};
+
+export const CONSTRAINT_SOURCE: LabelMap = {
+  rule: { zh: '业务规则', en: 'Business rule' },
+  axiom: { zh: '本体公理', en: 'Ontology axiom' },
+  workflow: { zh: '工作流守卫', en: 'Workflow guard' },
+};
+
+
+/** Constraint kinds from rules, axioms and workflow guards. Unknown extension values fall through. */
+export const CONSTRAINT_KIND: LabelMap = {
+  validation: { zh: '校验', en: 'Validation' },
+  derivation: { zh: '派生', en: 'Derivation' },
+  transition: { zh: '流转', en: 'Transition' },
+  risk: { zh: '风险', en: 'Risk' },
+  recommendation: { zh: '建议', en: 'Recommendation' },
+  permission: { zh: '权限', en: 'Permission' },
+  disjoint_types: { zh: '类型互斥', en: 'Disjoint types' },
+  irreflexive_relation: { zh: '关系非自反', en: 'Irreflexive relation' },
+  asymmetric_relation: { zh: '关系非对称', en: 'Asymmetric relation' },
+  functional_relation: { zh: '关系函数性', en: 'Functional relation' },
+  required_attribute: { zh: '属性必填', en: 'Required attribute' },
+  disjoint_attributes: { zh: '属性互斥', en: 'Disjoint attributes' },
+  transition_guard: { zh: '流转守卫', en: 'Transition guard' },
+  transition_review: { zh: '流转复核', en: 'Transition review' },
+};
+
+export const CONSTRAINT_STATUS: LabelMap = {
+  draft: { zh: '草案', en: 'Draft' },
+  published: { zh: '已发布', en: 'Published' },
+  disabled: { zh: '已停用', en: 'Disabled' },
+  active: { zh: '生效中', en: 'Active' },
+};
+
+/** The six route capabilities a role can grant. */
+export const CAPABILITY: LabelMap = {
+  'platform:read': { zh: '平台读取', en: 'Platform read' },
+  'platform:write': { zh: '建模写入', en: 'Modelling write' },
+  'governance:review': { zh: '治理审核', en: 'Governance review' },
+  'governance:publish': { zh: '版本发布', en: 'Version publish' },
+  'automation:execute': { zh: '自动化执行', en: 'Automation execute' },
+  'platform:admin': { zh: '平台管理', en: 'Platform admin' },
+};
+
 /**
  * What kind of decision a `decision_record` is, from `decisions.record_decision`'s callers.
  *
@@ -157,6 +313,16 @@ export const DECISION_TYPE: LabelMap = {
   instance_assessment: { zh: '实例判定', en: 'Instance assessment' },
   operation_preflight: { zh: '操作预检', en: 'Operation preflight' },
   operation_execution: { zh: '操作执行', en: 'Operation execution' },
+};
+
+/** What the natural-language router decided the question was asking for. */
+export const NL_INTENT: LabelMap = {
+  compliance_assessment: { zh: '合规研判', en: 'Compliance assessment' },
+  explain_instance: { zh: '实例解释', en: 'Instance explanation' },
+  operation_preflight: { zh: '操作预检', en: 'Operation preflight' },
+  decision_consistency: { zh: '一致性评估', en: 'Decision consistency' },
+  knowledge_overview: { zh: '知识概览', en: 'Knowledge overview' },
+  unknown: { zh: '未识别意图', en: 'Intent not recognised' },
 };
 
 /**
@@ -209,6 +375,13 @@ export const RELATION_KIND: LabelMap = {
   composition: { zh: '组成', en: 'Composition' },
   aggregation: { zh: '聚合', en: 'Aggregation' },
   association: { zh: '关联', en: 'Association' },
+};
+
+export const CARDINALITY: LabelMap = {
+  one_to_one: { zh: '一对一', en: 'One to one' },
+  one_to_many: { zh: '一对多', en: 'One to many' },
+  many_to_one: { zh: '多对一', en: 'Many to one' },
+  many_to_many: { zh: '多对多', en: 'Many to many' },
 };
 
 /**

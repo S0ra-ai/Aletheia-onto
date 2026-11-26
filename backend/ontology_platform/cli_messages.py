@@ -63,6 +63,18 @@ MESSAGES: dict[str, tuple[str, str]] = {
         " serve  # 打开 http://127.0.0.1:8000/docs",
         " serve  # then open http://127.0.0.1:8000/docs",
     ),
+    "mcp_help": (
+        "通过 stdio 启动本体建模 MCP 服务，供智能体扫描数据源、生成与调整模型、审核映射",
+        "Run the ontology-modelling MCP server over stdio so an agent can scan sources, draft and adjust models, and review mappings",
+    ),
+    "mcp_actor_help": (
+        "模型编辑、审核与发布写入审计的操作者名称",
+        "Actor name recorded in audits for model edits, reviews and publication",
+    ),
+    "mcp_role_help": (
+        "分析查询使用的平台角色，决定对象与行级数据权限",
+        "Platform role used for analytical queries; determines object and row-level data permissions",
+    ),
     # -- passwd --
     "passwd_for": ("为 {username} 设置新口令: ", "New password for {username}: "),
     "passwd_again": ("再输入一次: ", "Enter it again: "),
@@ -192,6 +204,57 @@ MESSAGES: dict[str, tuple[str, str]] = {
         "Allow generating from a draft (local iteration only: a draft's objects and attributes "
         "change while its mappings are under review)",
     ),
+    "bundle_export_help": (
+        "导出已发布本体的可移植完整模型包",
+        "Export a portable full-model bundle from a published ontology",
+    ),
+    "bundle_import_help": (
+        "把完整模型包导入为新草案，并按名称重新绑定来源",
+        "Import a full-model bundle as a new draft and rebind its sources by name",
+    ),
+    "bundle_import_file_help": ("模型包 JSON 文件", "Model bundle JSON file"),
+    "bundle_import_version_help": ("新草案的版本号", "Version label for the new draft"),
+    "bundle_import_bind_help": (
+        "来源键到目标数据源 ID 的绑定，可重复：--bind source-1=2",
+        "Map a bundle source key to a target data-source id; repeatable: --bind source-1=2",
+    ),
+    "bundle_import_actor_help": ("写入审计的操作者", "Operator recorded in the audit log"),
+    "bundle_binding_format": (
+        "--bind 必须是 SOURCE_KEY=DATA_SOURCE_ID，且数据源 ID 为正整数",
+        "--bind must be SOURCE_KEY=DATA_SOURCE_ID with a positive data-source id",
+    ),
+    "bundle_binding_duplicate": (
+        "同一个来源键只能绑定一次，请检查 --bind 参数",
+        "A source key can be bound only once; check the --bind arguments",
+    ),
+    "bundle_file_read_failed": (
+        "读取模型包 {file} 失败：{reason}",
+        "Could not read model bundle {file}: {reason}",
+    ),
+    "bundle_file_invalid": (
+        "模型包 {file} 不是有效 JSON",
+        "Model bundle {file} is not valid JSON",
+    ),
+    "api_key_list_help": (
+        "列出 API Key 的名称、前缀、角色与状态（不显示密钥）",
+        "List API key names, prefixes, roles and status without secrets",
+    ),
+    "api_key_create_help": (
+        "签发 API Key，并仅在此次输出完整密钥",
+        "Issue an API key and print its complete secret only this once",
+    ),
+    "api_key_revoke_help": ("立即吊销 API Key", "Revoke an API key immediately"),
+    "api_key_name_help": ("API Key 名称，用于审计与客户端识别", "API key name used in audit and by clients"),
+    "api_key_role_help": (
+        "继承的平台角色：admin／ontology_engineer／business_expert／operator／analyst／ai_agent",
+        "Inherited platform role: admin/ontology_engineer/business_expert/operator/analyst/ai_agent",
+    ),
+    "api_key_expires_help": (
+        "有效期天数（1 至 3650）",
+        "Lifetime in days (1 to 3650)",
+    ),
+    "api_key_actor_help": ("写入审计的操作者", "Operator recorded in the audit log"),
+    "api_key_id_help": ("要吊销的 API Key ID", "Id of the API key to revoke"),
     "demo_help": ("用内置样例系统跑通完整闭环", "Run the whole loop against the bundled sample system"),
     "demo_sample_db_help": ("样例业务库输出路径", "Where to write the sample business database"),
     "demo_quiet_help": (

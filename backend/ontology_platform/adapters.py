@@ -86,6 +86,8 @@ class RuntimeDatabase(Protocol):
 
     def fetch_related_many(self, table_name: str, column_name: str, value: Any) -> list[dict[str, Any]]: ...
 
+    def query_rows(self, query: str, params: tuple[Any, ...] = ()) -> list[dict[str, Any]]: ...
+
 
 # Third parties register their own adapters here instead of forking the platform.
 # Experimental: the DatabaseAdapter protocol may change before 1.0 (ADR-0007).
@@ -231,6 +233,9 @@ class SQLiteRuntime:
             (value,),
         ).fetchall()
         return [dict(row) for row in rows]
+
+    def query_rows(self, query: str, params: tuple[Any, ...] = ()) -> list[dict[str, Any]]:
+        return [dict(row) for row in self.conn.execute(query, params).fetchall()]
 
 
 class SQLiteAdapter:
@@ -415,6 +420,9 @@ class SQLRuntime:
             cursor.execute(query, params)
             rows = cursor.fetchall()
         return [dict(row) for row in rows]
+
+    def query_rows(self, query: str, params: tuple[Any, ...] = ()) -> list[dict[str, Any]]:
+        return self._fetch_all(query, tuple(params))
 
 
 def _sqlite_tables(conn: sqlite3.Connection) -> list[str]:

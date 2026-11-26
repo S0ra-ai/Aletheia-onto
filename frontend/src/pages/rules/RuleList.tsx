@@ -11,6 +11,7 @@ import {
 } from '@ant-design/icons';
 import { ontologyApi, requestErrorMessage } from '../../api';
 import type { Ontology, BusinessRule, RuleWordImportResult } from '../../types';
+import { useIdParam } from '../../hooks/useIdParam';
 
 const { Title, Text } = Typography;
 const { Option } = Select;
@@ -44,6 +45,9 @@ const RuleList: React.FC = () => {
   // Kept apart from an empty list: both leave `rules` empty.
   const [loadError, setLoadError] = useState('');
   const [selectedOntology, setSelectedOntology] = useState<number | null>(null);
+  const [urlOntology] = useIdParam('ontology');
+  const currentOntology = ontologies.find(item => item.id === selectedOntology);
+  const editable = ['draft', 'reviewing'].includes(currentOntology?.status ?? '');
   const [loading, setLoading] = useState(false);
 
   const [modalVisible, setModalVisible] = useState(false);
@@ -66,7 +70,9 @@ const RuleList: React.FC = () => {
       // review page does it: on a deployment with one ontology, asking which one puts the
       // work behind a guess. It also meant the page rendered no table at all until somebody
       // clicked, so the check that reports empty columns had nothing to look at.
-      setSelectedOntology((current) => current ?? items[0]?.id ?? null);
+      setSelectedOntology((current) => current ?? (
+        [...items].sort((left, right) => (right.objectCount ?? 0) - (left.objectCount ?? 0))[0]?.id ?? null
+      ));
     } catch (error) {
       message.error(requestErrorMessage(error, t('rules.ontologyLoadFailed')));
     }
@@ -96,6 +102,15 @@ const RuleList: React.FC = () => {
   }, [t]);
 
   useEffect(() => { fetchOntologies(); }, [fetchOntologies]);
+
+  // A link from the unified constraint catalog names the ontology. Selecting it from the
+  // list is right for a fresh visit, but a link that says "this ontology's rules" must not
+  // open whichever ontology happens to sort first.
+  useEffect(() => {
+    if (urlOntology && ontologies.some((item) => item.id === urlOntology)) {
+      setSelectedOntology(urlOntology);
+    }
+  }, [ontologies, urlOntology]);
 
   useEffect(() => {
     if (selectedOntology) {
@@ -270,23 +285,25 @@ const RuleList: React.FC = () => {
             <Button type="link" icon={<EyeOutlined />} size="small" onClick={() => handleDetail(record)} />
           </Tooltip>
           <Tooltip title={t('rules.edit')}>
-            <Button type="link" icon={<EditOutlined />} size="small" onClick={() => handleEdit(record)} />
+            <Button type="link" icon={<EditOutlined />} size="small" disabled={!editable} onClick={() => handleEdit(record)} />
           </Tooltip>
           <Tooltip title={record.status === 'published' ? t('rules.disable') : t('rules.enable')}>
             <Switch
               checked={record.status === 'published'}
               size="small"
+              disabled={!editable}
               onChange={() => handleToggleStatus(record)}
             />
           </Tooltip>
           <Popconfirm
             title={t('rules.deleteConfirm')}
+            disabled={!editable}
             onConfirm={() => handleDelete(record)}
             okText={t('rules.delete')}
             cancelText={t('rules.cancel')}
           >
             <Tooltip title={t('rules.delete')}>
-              <Button type="link" icon={<DeleteOutlined />} size="small" danger />
+              <Button type="link" icon={<DeleteOutlined />} size="small" danger disabled={!editable} />
             </Tooltip>
           </Popconfirm>
         </Space>
@@ -325,10 +342,10 @@ const RuleList: React.FC = () => {
           </Select>
           {selectedOntology && (
             <>
-              <Button type="primary" icon={<PlusOutlined />} onClick={handleCreate}>
+              <Button type="primary" icon={<PlusOutlined />} disabled={!editable} onClick={handleCreate}>
                 {t('rules.newRule')}
               </Button>
-              <Button icon={<UploadOutlined />} onClick={() => setImportModalVisible(true)}>
+              <Button icon={<UploadOutlined />} disabled={!editable} onClick={() => setImportModalVisible(true)}>
                 {t('rules.importWord')}
               </Button>
             </>
@@ -336,6 +353,9 @@ const RuleList: React.FC = () => {
         </Space>
       </Card>
 
+      {currentOntology && !editable && (
+        <Alert type="info" showIcon style={{ marginBottom: 16 }} title={t('ontology.modelFrozenTitle')} description={t('ontology.modelFrozenDetail')} />
+      )}
       <Card>
         {loadError ? (
           <Alert

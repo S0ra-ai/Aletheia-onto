@@ -18,10 +18,12 @@ const OntologyGraphPage = lazy(() => import('./pages/graph/OntologyGraph'));
 const KnowledgeBasePage = lazy(() => import('./pages/knowledge/KnowledgeBase'));
 const FeedbackConsolePage = lazy(() => import('./pages/feedback/FeedbackConsole'));
 const OntologyChat = lazy(() => import('./pages/chat/OntologyChat'));
+const AnalyticsPage = lazy(() => import('./pages/analytics/Analytics'));
 const DataSourceList = lazy(() => import('./pages/datasource/DataSourceList'));
 const DataSourceDetail = lazy(() => import('./pages/datasource/DataSourceDetail'));
 const OntologyList = lazy(() => import('./pages/ontology/OntologyList'));
 const OntologyDetailPage = lazy(() => import('./pages/ontology/OntologyDetail'));
+const ObjectTypeDetailPage = lazy(() => import('./pages/ontology/ObjectTypeDetail'));
 const MappingList = lazy(() => import('./pages/mapping/MappingList'));
 const RuleList = lazy(() => import('./pages/rules/RuleList'));
 const SemanticService = lazy(() => import('./pages/semantic'));
@@ -128,6 +130,16 @@ const AppLocale: React.FC = () => {
                   }
                 />
                 <Route
+                  path="analytics"
+                  element={
+                    <ErrorBoundary fullPage>
+                      <Suspense fallback={<PageLoader />}>
+                        <AnalyticsPage />
+                      </Suspense>
+                    </ErrorBoundary>
+                  }
+                />
+                <Route
                   path="datasource"
                   element={
                     <ErrorBoundary fullPage>
@@ -163,6 +175,16 @@ const AppLocale: React.FC = () => {
                     <ErrorBoundary fullPage>
                       <Suspense fallback={<PageLoader />}>
                         <OntologyDetailPage />
+                      </Suspense>
+                    </ErrorBoundary>
+                  }
+                />
+                <Route
+                  path="ontology/:id/objects/:code"
+                  element={
+                    <ErrorBoundary fullPage>
+                      <Suspense fallback={<PageLoader />}>
+                        <ObjectTypeDetailPage />
                       </Suspense>
                     </ErrorBoundary>
                   }

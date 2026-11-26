@@ -4,7 +4,7 @@
 The images in `docs/images/` are of a running instance, and every change to the console makes
 them stale -- a screenshot that shows a layout the product no longer has is a claim the reader
 can check and find false. They were captured by hand, which is why refreshing them was a chore
-nobody did: fifteen screens, each needing a login, the right tab and a settled page.
+nobody did: twenty screens, each needing a login, the right tab and a settled page.
 
 This does it in one command. It pairs each route with the file the docs reference, so the two
 cannot drift the way a hand-captured set does -- and `--lang` captures the console in either
@@ -61,6 +61,11 @@ SCREENS: tuple[tuple[str, str], ...] = (
         "/admin/semantic?tab=explain&object={object}&instance={instance}&ontology={ontology}",
     ),
     ("15-modelling-extensions.png", "/admin/ontology/{ontology}?tab=extensions"),
+    ("16-ontology-graph-workbench.png", "/admin/ontology/{ontology}?tab=modelGraph"),
+    ("17-object-type-detail.png", "/admin/ontology/{ontology}/objects/{object}"),
+    ("18-object-mapping-health.png", "/admin/ontology/{ontology}/objects/{object}?tab=mappings"),
+    ("19-mapping-connections.png", "/admin/mapping?ontology={ontology}&status=all&view=graph"),
+    ("20-grounded-analytics.png", "/admin/analytics?ontology={ontology}&q={analyticsQuestion}"),
 )
 
 
@@ -113,6 +118,7 @@ def instance_values(base_url: str, token: str) -> dict[str, str]:
         # The question the chat screenshot asks. In the instance's own language, because it is
         # *data*: it goes through retrieval and ends up in the answer.
         "question": "合同 1 是否合规？",
+        "analyticsQuestion": "合同总数是多少？",
     }
 
 

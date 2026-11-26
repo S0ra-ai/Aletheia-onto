@@ -68,6 +68,7 @@ from typing import Any, Optional
 
 from .context import PlatformDb
 from .database import connect, last_insert_id
+from .model_lifecycle import require_editable_model
 from .schema import SchemaBundle
 
 logger = logging.getLogger(__name__)
@@ -177,6 +178,10 @@ SCHEMA = SchemaBundle(
 class AxiomError(ValueError):
     """Raised when an axiom declaration is malformed or the model already violates it."""
 
+    def __init__(self, message: str, status: int = 400) -> None:
+        super().__init__(message)
+        self.status = status
+
 
 @dataclass(frozen=True)
 class AxiomSpec:
@@ -238,7 +243,9 @@ def describe_axiom_kinds() -> list[dict[str, str]]:
     ]
 
 
-def declare_axiom(platform_db: PlatformDb, ontology_id: int, spec: AxiomSpec) -> dict[str, Any]:
+def declare_axiom(
+    platform_db: PlatformDb, ontology_id: int, spec: AxiomSpec, *, actor: str = "system"
+) -> dict[str, Any]:
     """Store an axiom, refusing one the model already violates.
 
     Checked before storing, not after. An axiom accepted into a model that contradicts
@@ -247,7 +254,7 @@ def declare_axiom(platform_db: PlatformDb, ontology_id: int, spec: AxiomSpec) ->
     """
     with connect(platform_db) as conn:
         init_axiom_schema(conn)
-        _require_ontology(conn, ontology_id)
+        require_editable_model(conn, ontology_id, error_type=AxiomError)
         _validate_operands(conn, ontology_id, spec)
 
         violations = _check_one(conn, ontology_id, spec)
@@ -263,6 +270,26 @@ def declare_axiom(platform_db: PlatformDb, ontology_id: int, spec: AxiomSpec) ->
             (ontology_id, spec.code, spec.kind, spec.subject, spec.object, spec.note),
         )
         axiom_id = last_insert_id(conn)
+        conn.execute(
+            "insert into audit_log (actor, action, target_type, target_id, detail) values (?, ?, ?, ?, ?)",
+            (
+                actor,
+                "declare_axiom",
+                "ontology_axiom",
+                str(axiom_id),
+                json.dumps(
+                    {
+                        "ontologyId": ontology_id,
+                        "code": spec.code,
+                        "kind": spec.kind,
+                        "subject": spec.subject,
+                        "object": spec.object,
+                        "note": spec.note,
+                    },
+                    ensure_ascii=False,
+                ),
+            ),
+        )
 
     return {
         "id": axiom_id,
@@ -275,16 +302,29 @@ def declare_axiom(platform_db: PlatformDb, ontology_id: int, spec: AxiomSpec) ->
     }
 
 
-def remove_axiom(platform_db: PlatformDb, ontology_id: int, code: str) -> dict[str, Any]:
+def remove_axiom(platform_db: PlatformDb, ontology_id: int, code: str, *, actor: str = "system") -> dict[str, Any]:
     with connect(platform_db) as conn:
         init_axiom_schema(conn)
-        cursor = conn.execute(
+        require_editable_model(conn, ontology_id, error_type=AxiomError)
+        existing = conn.execute(
+            "select * from ontology_axiom where ontology_id = ? and code = ?", (ontology_id, code)
+        ).fetchone()
+        if existing is None:
+            raise AxiomError(f"公理不存在: {code}", status=404)
+        conn.execute(
             "delete from ontology_axiom where ontology_id = ? and code = ?",
             (ontology_id, code),
         )
-        removed = getattr(cursor, "rowcount", 0) or 0
-    if not removed:
-        raise AxiomError(f"公理不存在: {code}")
+        conn.execute(
+            "insert into audit_log (actor, action, target_type, target_id, detail) values (?, ?, ?, ?, ?)",
+            (
+                actor,
+                "remove_axiom",
+                "ontology_axiom",
+                str(existing["id"]),
+                json.dumps(dict(existing), ensure_ascii=False),
+            ),
+        )
     return {"removed": code}
 
 
@@ -317,24 +357,32 @@ def check_axioms(platform_db: PlatformDb, ontology_id: int) -> dict[str, Any]:
     attribute made optional. An axiom that held when declared is not an axiom that holds.
     """
     with connect(platform_db) as conn:
-        if not SCHEMA.has_tables(conn):
-            return {"ontologyId": ontology_id, "declared": 0, "satisfied": True, "violations": []}
-        rows = conn.execute(
-            "select code, kind, subject, object, note from ontology_axiom where ontology_id = ? order by code",
-            (ontology_id,),
-        ).fetchall()
+        return check_axioms_in_connection(conn, ontology_id)
 
-        violations: list[AxiomViolation] = []
-        for row in rows:
-            spec = AxiomSpec(
-                code=row["code"],
-                kind=row["kind"],
-                subject=row["subject"],
-                object=row["object"],
-                note=row["note"],
-            )
-            violations.extend(_check_one(conn, ontology_id, spec))
 
+def check_axioms_in_connection(conn: Any, ontology_id: int) -> dict[str, Any]:
+    """The same check on a caller-owned transaction.
+
+    Bundle import inserts every declaration before committing. Re-opening a connection here
+    would both miss those uncommitted rows and wait on SQLite's writer lock.
+    """
+    if not SCHEMA.has_tables(conn):
+        return {"ontologyId": ontology_id, "declared": 0, "satisfied": True, "violations": []}
+    rows = conn.execute(
+        "select code, kind, subject, object, note from ontology_axiom where ontology_id = ? order by code",
+        (ontology_id,),
+    ).fetchall()
+
+    violations: list[AxiomViolation] = []
+    for row in rows:
+        spec = AxiomSpec(
+            code=row["code"],
+            kind=row["kind"],
+            subject=row["subject"],
+            object=row["object"],
+            note=row["note"],
+        )
+        violations.extend(_check_one(conn, ontology_id, spec))
     return {
         "ontologyId": ontology_id,
         "declared": len(rows),

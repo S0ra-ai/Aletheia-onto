@@ -53,6 +53,7 @@ from typing import Any, Optional
 
 from .context import PlatformDb
 from .database import connect, last_insert_id
+from .model_lifecycle import require_editable_model
 from .schema import SchemaBundle
 
 logger = logging.getLogger(__name__)
@@ -306,11 +307,9 @@ def declare_event_type(
     """Declare a kind of event that can happen to instances of an object."""
     event_type.validate()
     with connect(platform_db) as conn:
-        ontology = conn.execute("select status from ontology where id = ?", (ontology_id,)).fetchone()
-        if ontology is None:
-            raise EventError(f"本体不存在: {ontology_id}")
-        if ontology["status"] == "published":
-            raise EventError("已发布本体不可修改事件定义，请派生新版本。")
+        require_editable_model(
+            conn, ontology_id, error_type=EventError, message="已发布本体不可修改事件定义，请派生新版本。"
+        )
         if (
             conn.execute(
                 "select id from business_object where ontology_id = ? and code = ?",
@@ -384,6 +383,20 @@ def list_event_types(platform_db: PlatformDb, ontology_id: int, object_code: str
             tuple(params),
         ).fetchall()
     return [EventType.from_row(row).to_json() for row in rows]
+
+
+def workflow_event_type(object_code: str, action_code: str, action_name: str = "") -> EventType:
+    """The event declaration implicit in a workflow action, before its first use."""
+    event_code = f"state_{action_code}" if not action_code.startswith("state_") else action_code
+    label = action_name or ("进入工作流" if action_code == "init" else action_code)
+    return EventType(
+        code=event_code,
+        name=f"状态流转：{label}",
+        object_code=object_code,
+        category=STATE_CHANGE,
+        payload_fields=["fromState", "toState", "reason"],
+        description="由工作流流转自动记录。",
+    )
 
 
 def record_event(

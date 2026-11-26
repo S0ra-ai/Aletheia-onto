@@ -31,6 +31,7 @@ from ..workflow_permission import (
     check_tool_authorization,
     create_role,
     create_workflow,
+    delete_role,
     delete_workflow,
     enter_workflow,
     get_available_actions,
@@ -46,6 +47,8 @@ from ..workflow_permission import (
     register_tool,
     review_tool_execution,
     transition_instance,
+    update_role,
+    update_role_capabilities,
     upsert_permission_policy,
 )
 
@@ -100,6 +103,17 @@ class RoleCreate(BaseModel):
     name: str
     description: str = ""
     isSystem: bool = False
+    capabilities: list[str] = Field(default_factory=lambda: ["platform:read"])
+
+
+class RoleCapabilityUpdate(BaseModel):
+    capabilities: list[str]
+
+
+class RoleUpdate(BaseModel):
+    name: str
+    description: str = ""
+    capabilities: list[str]
 
 
 class PermissionPolicyUpsert(BaseModel):
@@ -154,7 +168,9 @@ def get_workflows(ontologyId: Optional[int] = None) -> dict[str, object]:
 
 
 @router.post("/workflows")
-def create_new_workflow(payload: WorkflowCreate) -> dict[str, object]:
+def create_new_workflow(
+    payload: WorkflowCreate, principal: Principal = Depends(current_principal)
+) -> dict[str, object]:
     try:
         return create_workflow(
             platform_db(),
@@ -163,6 +179,7 @@ def create_new_workflow(payload: WorkflowCreate) -> dict[str, object]:
             payload.name,
             payload.description,
             payload.initialState,
+            actor=principal.actor,
         )
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
@@ -185,13 +202,18 @@ def get_workflow_for_object(ontology_id: int, object_code: str) -> dict[str, obj
 
 
 @router.delete("/workflows/{workflow_id}")
-def delete_workflow_def(workflow_id: int) -> dict[str, object]:
-    delete_workflow(platform_db(), workflow_id)
+def delete_workflow_def(workflow_id: int, principal: Principal = Depends(current_principal)) -> dict[str, object]:
+    try:
+        delete_workflow(platform_db(), workflow_id, actor=principal.actor)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
     return {"deleted": True}
 
 
 @router.post("/workflows/{workflow_id}/states")
-def add_state(workflow_id: int, payload: WorkflowStateAdd) -> dict[str, object]:
+def add_state(
+    workflow_id: int, payload: WorkflowStateAdd, principal: Principal = Depends(current_principal)
+) -> dict[str, object]:
     try:
         return add_workflow_state(
             platform_db(),
@@ -202,13 +224,16 @@ def add_state(workflow_id: int, payload: WorkflowStateAdd) -> dict[str, object]:
             payload.isTerminal,
             payload.color,
             payload.sortOrder,
+            actor=principal.actor,
         )
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
 
 
 @router.post("/workflows/{workflow_id}/transitions")
-def add_transition(workflow_id: int, payload: WorkflowTransitionAdd) -> dict[str, object]:
+def add_transition(
+    workflow_id: int, payload: WorkflowTransitionAdd, principal: Principal = Depends(current_principal)
+) -> dict[str, object]:
     try:
         return add_workflow_transition(
             platform_db(),
@@ -221,6 +246,7 @@ def add_transition(workflow_id: int, payload: WorkflowTransitionAdd) -> dict[str
             payload.requiresReview,
             payload.reviewRole,
             payload.sortOrder,
+            actor=principal.actor,
         )
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
@@ -282,9 +308,69 @@ def get_permission_roles() -> dict[str, object]:
 
 
 @router.post("/permissions/roles")
-def create_permission_role(payload: RoleCreate) -> dict[str, object]:
+def create_permission_role(
+    payload: RoleCreate,
+    principal: Principal = Depends(current_principal),
+) -> dict[str, object]:
     try:
-        return create_role(platform_db(), payload.code, payload.name, payload.description, payload.isSystem)
+        return create_role(
+            platform_db(),
+            payload.code,
+            payload.name,
+            payload.description,
+            payload.isSystem,
+            payload.capabilities,
+            actor=principal.actor,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+
+@router.put("/permissions/roles/{role_id}/capabilities")
+def update_permission_role_capabilities(
+    role_id: int,
+    payload: RoleCapabilityUpdate,
+    principal: Principal = Depends(current_principal),
+) -> dict[str, object]:
+    try:
+        return update_role_capabilities(
+            platform_db(),
+            role_id,
+            payload.capabilities,
+            actor=principal.actor,
+            actor_role_code=principal.role_code,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+
+@router.put("/permissions/roles/{role_id}")
+def update_permission_role(
+    role_id: int,
+    payload: RoleUpdate,
+    principal: Principal = Depends(current_principal),
+) -> dict[str, object]:
+    try:
+        return update_role(
+            platform_db(),
+            role_id,
+            payload.name,
+            payload.description,
+            payload.capabilities,
+            actor=principal.actor,
+            actor_role_code=principal.role_code,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+
+@router.delete("/permissions/roles/{role_id}")
+def delete_permission_role(
+    role_id: int,
+    principal: Principal = Depends(current_principal),
+) -> dict[str, object]:
+    try:
+        return delete_role(platform_db(), role_id, actor=principal.actor)
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
 

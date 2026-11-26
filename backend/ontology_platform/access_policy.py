@@ -99,6 +99,7 @@ RULES: tuple[Rule, ...] = (
     _rule(("GET",), r"/auth/me", CAP_READ, "查看当前身份"),
     _rule(("POST",), r"/auth/change-password", CAP_READ, "修改自己的密码"),
     # -- User administration --
+    _rule(ANY_METHOD, r"/auth/api-keys.*", CAP_ADMIN, "API Key 管理"),
     _rule(ANY_METHOD, r"/auth/users.*", CAP_ADMIN, "用户管理"),
     # 组到角色的映射就是权限本身：改它等于改谁能做什么，因此与用户管理同级。
     # 读取映射同样限管理员——它披露了组织的组结构与各组被授予的权限。
@@ -109,6 +110,14 @@ RULES: tuple[Rule, ...] = (
     _rule(("POST",), r"/ontologies/\d+/mappings/review", CAP_REVIEW, "批量审核语义映射"),
     _rule(("POST",), r"/ontologies/\d+/publish", CAP_PUBLISH, "发布本体版本"),
     _rule(("POST",), r"/ontologies/\d+/derive", CAP_PUBLISH, "派生本体版本"),
+    # Certification is a governance judgement about a definition, not an edit of it. It stays
+    # available after publication, which is why it sits before the generic metric-write rule.
+    _rule(
+        ("POST",),
+        r"/ontologies/\d+/metrics/\d+/(certify|deprecate|restore)",
+        CAP_REVIEW,
+        "变更指标认证状态",
+    ),
     _rule(("POST",), r"/tools/logs/\d+/review", CAP_REVIEW, "审核工具执行"),
     # -- Automation against legacy systems --
     _rule(("POST",), r"/automation/operations/[^/]+/preflight", CAP_READ, "操作语义预检"),
@@ -141,10 +150,33 @@ RULES: tuple[Rule, ...] = (
     _rule(("POST",), r"/permissions/check", CAP_READ, "权限自查"),
     _rule(("POST",), r"/tools/check-auth", CAP_READ, "工具授权自查"),
     _rule(("POST",), r"/ontologies/\d+/rules/validate-expression", CAP_READ, "校验规则表达式"),
+    # Asking a question over modelled data is a read. The plan includes the caller's own
+    # row-level filter, so a read capability cannot turn into a broader query.
+    _rule(("POST",), r"/ontologies/\d+/analytics/(plan|query)$", CAP_READ, "本体问数"),
+    # A saved chart is the reader's own view, not a model declaration. Creation still writes
+    # platform state, but requiring modelling write would lock analysts out of their own
+    # dashboards; deletion is owner-or-admin guarded in the service.
+    _rule(("POST", "DELETE"), r"/ontologies/\d+/analytics/bookmarks.*", CAP_READ, "保存问数看板"),
     # -- Agent role administration --
     _rule(("POST", "DELETE"), r"/agent/roles(/.*)?", CAP_ADMIN, "自定义智能体角色"),
     # -- Modelling and metadata writes --
     _rule(("POST",), r"/ai/.*", CAP_WRITE, "AI 建模建议"),
+    _rule(
+        ("POST", "PUT", "PATCH", "DELETE"),
+        r"/ontologies/\d+/metrics.*",
+        CAP_WRITE,
+        "指标口径写入",
+    ),
+    _rule(("POST", "PUT", "PATCH", "DELETE"), r"/ontologies/\d+/value-types.*", CAP_WRITE, "值类型写入"),
+    _rule(
+        ("POST", "PUT", "PATCH", "DELETE"),
+        r"/ontologies/\d+/operation-types.*",
+        CAP_WRITE,
+        "操作类型写入",
+    ),
+    # Business wording is part of the model's public vocabulary: changing an alias changes
+    # which object every reader's question resolves to, so it is a modelling write.
+    _rule(("POST", "PUT", "PATCH", "DELETE"), r"/ontologies/\d+/glossary.*", CAP_WRITE, "术语词表写入"),
     _rule(("POST", "PUT", "PATCH", "DELETE"), r"/data-sources.*", CAP_WRITE, "数据源与元数据写入"),
     _rule(("POST", "PUT", "PATCH", "DELETE"), r"/onboarding/.*", CAP_WRITE, "接入流水线"),
     _rule(("POST", "PUT", "PATCH", "DELETE"), r"/industry-blueprints.*", CAP_WRITE, "行业蓝图写入"),

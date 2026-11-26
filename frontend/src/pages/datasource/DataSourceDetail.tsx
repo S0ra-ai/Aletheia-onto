@@ -1,6 +1,6 @@
 import { adviceTexts, codedText, joinSentences, scanReport } from '../../i18n/text';
 import React, { useCallback, useEffect, useState } from 'react';
-import { DRIFT_STATUS, ONTOLOGY_STATUS, READINESS_STATUS, RELATION_KIND, RULE_SEVERITY, RULE_TYPE } from '../../i18n/labels';
+import { DRIFT_STATUS, READINESS_STATUS, RELATION_KIND, RULE_SEVERITY, RULE_STATUS, RULE_TYPE } from '../../i18n/labels';
 import { useLabel, useLocale, useT } from '../../i18n/locale';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Card, Table, Button, Space, Typography, Tag, Tabs, Descriptions, message, Spin, Progress, Alert, Modal, Form, Input, Upload, Steps } from 'antd';
@@ -573,7 +573,7 @@ const DataSourceDetail: React.FC = () => {
       dataIndex: 'status',
       key: 'status',
       width: 110,
-      render: (status: string) => <Tag color={status === 'published' ? 'green' : 'orange'}>{label(ONTOLOGY_STATUS, status)}</Tag>,
+      render: (status: string) => <Tag color={status === 'published' ? 'green' : status === 'disabled' ? 'default' : 'orange'}>{label(RULE_STATUS, status)}</Tag>,
     },
     {
       title: t('datasource.ruleExpression'),

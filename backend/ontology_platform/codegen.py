@@ -47,13 +47,16 @@ Stability: experimental (ADR-0007). Generated files are outputs, never sources.
 
 from __future__ import annotations
 
+import json
 import re
+import textwrap
 from pathlib import Path
 from typing import Any
 
 from .context import PlatformDb
 from .database import connect
 from .ontology import summarize_ontology
+from .schema import dialect_of
 
 __all__ = [
     "TS_BY_DATA_TYPE",
@@ -106,19 +109,112 @@ _TYPE_NOTES = {
 class CodegenError(ValueError):
     """Raised when an ontology cannot be projected into code."""
 
+    def __init__(self, message: str, *, status: int = 400) -> None:
+        super().__init__(message)
+        self.status = status
+
 
 def _identifier(code: str) -> str:
     """A code as a TypeScript interface name.
 
-    Non-ASCII is transliterated away rather than encoded, unlike IRIs: an interface name is
-    read and typed by a developer, and a percent-encoded one is neither. A code that survives
-    to nothing falls back to a stable prefix plus its original, so two different objects
-    cannot collapse into one name.
+    Separators become word boundaries. Codes without ASCII letters or digits are
+    refused; collisions are checked across the whole generated module.
     """
     parts = [part for part in re.split(r"[^0-9a-zA-Z]+", code) if part]
     if not parts:
         raise CodegenError(f"业务对象编码 {code!r} 不含可用于类型名的字符，请改为 ASCII 编码")
-    return "".join(part[:1].upper() + part[1:] for part in parts)
+    name = "".join(part[:1].upper() + part[1:] for part in parts)
+    return f"Model{name}" if name[0].isdigit() or name in _CLIENT_NAMES else name
+
+
+_CLIENT_NAMES = {
+    "ObjectCode",
+    "Decision",
+    "RuleResult",
+    "Assessment",
+    "Transport",
+    "OntologyClient",
+    "FetchTransport",
+    "OntologyApiError",
+    "Record",
+    "Promise",
+    "Error",
+    "URLSearchParams",
+    "String",
+    "JSON",
+    "Array",
+    "Blob",
+    "Boolean",
+    "Date",
+    "Function",
+    "Headers",
+    "Map",
+    "Number",
+    "Object",
+    "Request",
+    "Response",
+    "Set",
+    "URL",
+    "Partial",
+    "Readonly",
+    "Pick",
+    "Omit",
+    "Required",
+    "Exclude",
+    "Extract",
+    "ExplainedAttribute",
+    "ExplainedAggregate",
+    "TimelineEntry",
+    "InstanceExplanation",
+    "TimelineEvent",
+    "EventHistory",
+    "MetricCode",
+    "MetricDefinition",
+    "OperationCode",
+    "OperationDefinition",
+}
+
+
+def _type_names(objects: list[dict[str, Any]]) -> dict[str, str]:
+    names: dict[str, str] = {}
+    used: set[str] = set(_CLIENT_NAMES)
+    for item in objects:
+        code = item["code"]
+        name = _identifier(code)
+        if name in used or f"{name}RuleCode" in used:
+            raise CodegenError(f"生成类型名冲突: {code} -> {name}。请调整业务对象编码。")
+        names[code] = name
+        used.update((name, f"{name}RuleCode"))
+    return names
+
+
+def _literal(value: str) -> str:
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _value_type_names(
+    value_types: list[dict[str, Any]],
+    object_names: dict[str, str],
+) -> dict[str, str]:
+    used: set[str] = set(_CLIENT_NAMES)
+    used.update(object_names.values())
+    used.update(f"{name}RuleCode" for name in object_names.values())
+    names: dict[str, str] = {}
+    for item in value_types:
+        base = _identifier(item["code"])
+        name = base
+        if name in used:
+            name = f"ValueType{base}"
+        if name in used:
+            raise CodegenError(f"生成值类型名冲突: {item['code']} -> {name}。请调整值类型编码。")
+        names[item["code"]] = name
+        used.add(name)
+    return names
+
+
+def _comment(value: str) -> str:
+    """Keep business text inside one comment even when it contains a terminator."""
+    return " ".join(value.splitlines()).replace("*/", "* /")
 
 
 def _field_name(code: str) -> str:
@@ -128,7 +224,7 @@ def _field_name(code: str) -> str:
     correspondence with the API's actual key, and a form binding to the renamed field would
     read undefined.
     """
-    return code if re.match(r"^[A-Za-z_$][A-Za-z0-9_$]*$", code) else f'"{code}"'
+    return code if re.fullmatch(r"[A-Za-z_$][A-Za-z0-9_$]*", code) else _literal(code)
 
 
 def generate_typescript(platform_db: PlatformDb, ontology_id: int, *, allow_draft: bool = False) -> str:
@@ -140,6 +236,13 @@ def generate_typescript(platform_db: PlatformDb, ontology_id: int, *, allow_draf
     correct yesterday.
     """
     with connect(platform_db) as conn:
+        conn.execute(
+            {
+                "sqlite": "begin",
+                "postgresql": "set transaction isolation level repeatable read, read only",
+                "mysql": "start transaction with consistent snapshot, read only",
+            }[dialect_of(conn)]
+        )
         detail = summarize_ontology(conn, ontology_id)
 
     ontology = detail["ontology"]
@@ -147,16 +250,20 @@ def generate_typescript(platform_db: PlatformDb, ontology_id: int, *, allow_draf
         raise CodegenError(
             f"本体 {ontology_id} 当前为 {ontology['status']}，仅已发布本体可生成代码。"
             "草案的对象与属性会在映射审核期间变动，据此生成的类型描述的是没人同意过的模型。"
-            "本地迭代可传 allow_draft=True。"
+            "本地迭代可传 allow_draft=True。",
+            status=409,
         )
 
     objects = detail["objects"]
     if not objects:
         raise CodegenError(f"本体 {ontology_id} 没有业务对象，无可生成内容")
+    names = _type_names(objects)
 
     attributes_by_object: dict[str, list[dict[str, Any]]] = {}
     for item in detail["attributes"]:
         attributes_by_object.setdefault(item["objectCode"], []).append(item)
+    value_types = {item["code"]: item for item in detail.get("valueTypes", [])}
+    value_type_names = _value_type_names(list(value_types.values()), names)
 
     relations_by_source: dict[str, list[dict[str, Any]]] = {}
     for item in detail["relations"]:
@@ -164,11 +271,13 @@ def generate_typescript(platform_db: PlatformDb, ontology_id: int, *, allow_draf
 
     rules_by_object: dict[str, list[dict[str, Any]]] = {}
     for item in detail["rules"]:
-        rules_by_object.setdefault(item["scopeObjectCode"], []).append(item)
+        if item["status"] == "published":
+            rules_by_object.setdefault(item["scopeObjectCode"], []).append(item)
 
     lines = [
         "// 由 Aletheia 从本体生成，请勿手工编辑。",
-        f"// 本体: {ontology['name']}  版本: {ontology['version']}  域: {ontology['domain']}",
+        f"// 本体: {_comment(ontology['name'])}  版本: {_comment(ontology['version'])}  域: {_comment(ontology['domain'])}",
+        f"// ID: {ontology['id']}  状态: {_comment(ontology['status'])}",
         "//",
         "// 重新生成: aletheia codegen <ontologyId> --output <path>",
         "// 本体变更后必须重新生成——手工修改会在下一次生成时丢失，",
@@ -176,25 +285,102 @@ def generate_typescript(platform_db: PlatformDb, ontology_id: int, *, allow_draf
         "",
     ]
 
+    used_value_types: list[dict[str, Any]] = []
+    used_codes: set[str] = set()
+    for attribute in detail["attributes"]:
+        code = attribute.get("valueTypeCode") or ""
+        if code and code in value_types and code not in used_codes:
+            used_codes.add(code)
+            used_value_types.append(value_types[code])
+    for value_type in sorted(used_value_types, key=lambda item: item["code"]):
+        if not value_type.get("enumValues"):
+            continue
+        alias = value_type_names[value_type["code"]]
+        union = " | ".join(_literal(value) for value in value_type["enumValues"])
+        lines.append(f"/** {_comment(value_type['name'])}（值类型 {value_type['code']} 的闭集取值） */")
+        lines.append(f"export type {alias} = {union};")
+        lines.append("")
+
+    operation_types = detail.get("operationTypes", [])
+    if operation_types:
+        operation_codes = " | ".join(
+            _literal(item["code"]) for item in sorted(operation_types, key=lambda item: item["code"])
+        )
+        lines.append("/** 本体声明的业务操作。 */")
+        lines.append(f"export type OperationCode = {operation_codes};")
+        lines.append("")
+        lines.append("export interface OperationDefinition {")
+        lines.append("  readonly code: OperationCode;")
+        lines.append("  readonly name: string;")
+        lines.append("  readonly objectCode: string;")
+        lines.append("  readonly operationType: string;")
+        lines.append("  readonly enabled: boolean;")
+        lines.append("  readonly preconditionExpression: string;")
+        lines.append("}")
+        lines.append("")
+        lines.append("export const OPERATIONS: Record<OperationCode, OperationDefinition> = {")
+        for operation in sorted(operation_types, key=lambda item: item["code"]):
+            lines.append(
+                "  "
+                + _literal(operation["code"])
+                + f": {{ code: {_literal(operation['code'])}, name: {_literal(operation['name'])}, "
+                + f"objectCode: {_literal(operation['objectCode'])}, operationType: {_literal(operation['operationType'])}, "
+                + f"enabled: {'true' if operation['enabled'] else 'false'}, "
+                + f"preconditionExpression: {_literal(operation.get('preconditionExpression') or '')} }},"
+            )
+        lines.append("};")
+        lines.append("")
+
+    metrics = detail.get("metrics", [])
+    if metrics:
+        metric_codes = " | ".join(_literal(item["code"]) for item in sorted(metrics, key=lambda item: item["code"]))
+        lines.append("/** 本体声明的指标口径。 */")
+        lines.append(f"export type MetricCode = {metric_codes};")
+        lines.append("")
+        lines.append("export interface MetricDefinition {")
+        lines.append("  readonly code: MetricCode;")
+        lines.append("  readonly name: string;")
+        lines.append("  readonly objectCode: string;")
+        lines.append("  readonly formula: string;")
+        lines.append('  readonly status: "draft" | "certified" | "deprecated";')
+        lines.append("}")
+        lines.append("")
+        lines.append("export const METRICS: Record<MetricCode, MetricDefinition> = {")
+        for metric in sorted(metrics, key=lambda item: item["code"]):
+            lines.append(
+                "  "
+                + _literal(metric["code"])
+                + f": {{ code: {_literal(metric['code'])}, name: {_literal(metric['name'])}, "
+                + f"objectCode: {_literal(metric['objectCode'])}, formula: {_literal(metric['formula'])}, "
+                + f"status: {_literal(metric['status'])} }},"
+            )
+        lines.append("};")
+        lines.append("")
+
     for item in objects:
         code = item["code"]
-        interface = _identifier(code)
-        lines.append(f"/** {item['name']}" + (f" —— {item['description']}" if item["description"] else "") + " */")
+        interface = names[code]
+        fields = [attribute["code"] for attribute in attributes_by_object.get(code, [])]
+        fields += [relation["code"] for relation in relations_by_source.get(code, [])]
+        if len(fields) != len(set(fields)):
+            raise CodegenError(f"生成字段名冲突: {code}。属性与关系编码必须互不重复。")
+        caption = item["name"] + (f" —— {item['description']}" if item["description"] else "")
+        lines.append(f"/** {_comment(caption)} */")
         lines.append(f"export interface {interface} {{")
 
         for attribute in attributes_by_object.get(code, []):
-            lines.extend(_attribute_field(attribute))
+            lines.extend(_attribute_field(attribute, value_types, value_type_names))
 
         for relation in relations_by_source.get(code, []):
-            lines.extend(_relation_field(relation))
+            lines.extend(_relation_field(relation, names))
 
         lines.append("}")
         lines.append("")
 
         codes = [rule["code"] for rule in rules_by_object.get(code, [])]
         if codes:
-            union = " | ".join(f'"{value}"' for value in sorted(codes))
-            lines.append(f"/** {item['name']}上已发布的规则编码。判定结果按这些编码归因。 */")
+            union = " | ".join(_literal(value) for value in sorted(codes))
+            lines.append(f"/** {_comment(item['name'])}本地声明的已启用规则编码。 */")
             lines.append(f"export type {interface}RuleCode = {union};")
             lines.append("")
 
@@ -202,9 +388,16 @@ def generate_typescript(platform_db: PlatformDb, ontology_id: int, *, allow_draf
     return "\n".join(lines).rstrip() + "\n"
 
 
-def _attribute_field(attribute: dict[str, Any]) -> list[str]:
+def _attribute_field(
+    attribute: dict[str, Any],
+    value_types: dict[str, dict[str, Any]],
+    value_type_names: dict[str, str],
+) -> list[str]:
     data_type = (attribute.get("dataType") or "").strip().lower()
     ts_type = TS_BY_DATA_TYPE.get(data_type, "string")
+    value_type = value_types.get(attribute.get("valueTypeCode") or "")
+    if value_type and value_type.get("enumValues"):
+        ts_type = value_type_names[value_type["code"]]
     optional = "" if attribute.get("required") else "?"
 
     notes = []
@@ -220,21 +413,30 @@ def _attribute_field(attribute: dict[str, Any]) -> list[str]:
         notes.append(f"派生（只读）: {attribute['derivedExpression']}")
     if data_type in _TYPE_NOTES:
         notes.append(_TYPE_NOTES[data_type])
+    if value_type:
+        notes.append(f"值类型: {value_type['code']}")
+        if value_type.get("pattern"):
+            notes.append(f"正则: {value_type['pattern']}")
+        if value_type.get("minValue") is not None or value_type.get("maxValue") is not None:
+            notes.append(f"范围: {value_type.get('minValue')}..{value_type.get('maxValue')}")
+        if value_type.get("minLength") is not None or value_type.get("maxLength") is not None:
+            notes.append(f"长度: {value_type.get('minLength')}..{value_type.get('maxLength')}")
 
-    field = f"  {_field_name(attribute['code'])}{optional}: {ts_type};"
+    readonly = "readonly " if attribute.get("derivedExpression") else ""
+    field = f"  {readonly}{_field_name(attribute['code'])}{optional}: {ts_type};"
     if notes:
-        return [f"  /** {'；'.join(notes)} */", field]
+        return [f"  /** {_comment('；'.join(notes))} */", field]
     return [field]
 
 
-def _relation_field(relation: dict[str, Any]) -> list[str]:
+def _relation_field(relation: dict[str, Any], names: dict[str, str]) -> list[str]:
     """A relation as a typed field, shaped by its declared cardinality.
 
     Typed as the target object rather than as `number`, which is the single most useful thing
     generation adds: a hand-written mirror types every foreign key as a number, so nothing
     stops a developer passing a contract id where a customer is expected.
     """
-    target = _identifier(relation["targetCode"])
+    target = names[relation["targetCode"]]
     cardinality = (relation.get("cardinality") or "").strip()
     plural = cardinality in ("one_to_many", "many_to_many")
     # Always optional. A relation field is injected by the platform at assessment time, so a
@@ -250,84 +452,199 @@ def _relation_field(relation: dict[str, Any]) -> list[str]:
 
     field_type = f"{target}[]" if plural else target
     return [
-        f"  /** {'；'.join(notes)} */",
+        f"  /** {_comment('；'.join(notes))} */",
         f"  {_field_name(relation['code'])}?: {field_type};",
     ]
 
 
 def _client_section(ontology: dict[str, Any], objects: list[dict[str, Any]]) -> list[str]:
-    """A typed client for the endpoints whose response shape is actually known.
-
-    Only these three. The rest of the API returns `dict[str, object]`, and generating a client
-    that claimed to know their shape would be asserting something the platform does not
-    guarantee -- a lie that compiles.
-    """
-    union = " | ".join(f'"{item["code"]}"' for item in objects)
+    """Expose the assessment wire shape; leave extensible explanation/event bodies unknown."""
+    union = " | ".join(_literal(item["code"]) for item in objects)
     return [
         "/** 本体中的业务对象编码。 */",
         f"export type ObjectCode = {union};",
         "",
-        "/** 判定结论。三值而非布尔：`review` 是「需要人看」，与「不通过」是不同的业务动作。 */",
-        'export type Decision = "approved" | "review" | "blocked";',
-        "",
-        "export interface RuleResult {",
-        "  code: string;",
-        "  name: string;",
-        "  passed: boolean;",
-        '  severity: "blocker" | "warning" | "info";',
-        "  /** 该规则为何得出此结论。空字符串表示平台未能给出解释，应按未通过处理。 */",
-        "  explanation: string;",
-        "}",
-        "",
-        "export interface Assessment {",
-        "  objectCode: ObjectCode;",
-        "  instanceId: string;",
-        "  decision: Decision;",
-        "  /** 逐条规则结论。**判定的依据在这里**，不要只读 decision。 */",
-        "  ruleResults: RuleResult[];",
-        "  /** 回溯判定的时刻。存在即表示这是对过去某一刻的判断，不是对现在的。 */",
-        "  asOf?: string;",
-        "}",
-        "",
-        "/** 平台 HTTP 客户端所需的最小接口。自带 fetch 封装即可传入。 */",
-        "export interface Transport {",
-        "  request(method: string, path: string, body?: unknown): Promise<unknown>;",
-        "}",
-        "",
         f"const ONTOLOGY_ID = {ontology['id']};",
         "",
-        "/** 只封装响应形状已确定的端点。其余端点返回结构由平台决定，",
-        "  * 在此声明类型等于断言平台并未保证的事——那是一个能通过编译的谎。 */",
-        "export class OntologyClient {",
-        "  constructor(private readonly transport: Transport) {}",
-        "",
-        "  /** 对一个实例产出判定。`asOf` 用于回溯：合规审计问的通常是过去某一刻。 */",
-        "  async assess(objectCode: ObjectCode, instanceId: string, asOf?: string): Promise<Assessment> {",
-        "    const query = new URLSearchParams({ ontologyId: String(ONTOLOGY_ID) });",
-        '    if (asOf) query.set("asOf", asOf);',
-        "    return (await this.transport.request(",
-        '      "POST",',
-        "      `/v1/semantic/objects/${objectCode}/instances/${encodeURIComponent(instanceId)}/assess?${query}`,",
-        "    )) as Assessment;",
-        "  }",
-        "",
-        "  /** 实例的完整语义解释：属性、关系、适用规则与来源。 */",
-        "  async explain(objectCode: ObjectCode, instanceId: string): Promise<unknown> {",
-        "    const query = new URLSearchParams({ ontologyId: String(ONTOLOGY_ID) });",
-        "    return this.transport.request(",
-        '      "GET",',
-        "      `/v1/semantic/objects/${objectCode}/instances/${encodeURIComponent(instanceId)}/explain?${query}`,",
-        "    );",
-        "  }",
-        "",
-        "  /** 实例的统一时间线：业务事件与状态流转。只追加，不可改。 */",
-        "  async timeline(objectCode: ObjectCode, instanceId: string): Promise<unknown> {",
-        "    return this.transport.request(",
-        '      "GET",',
-        "      `/v1/ontologies/${ONTOLOGY_ID}/objects/${objectCode}/instances/${encodeURIComponent(instanceId)}/events`,",
-        "    );",
-        "  }",
-        "}",
+        *textwrap.dedent("""\
+            export type Decision = "approved" | "review" | "blocked";
+
+            /** assess 接口的原始规则结论，不经过控制台的字段归一化。 */
+            export interface RuleResult {
+              ruleCode: string;
+              ruleName: string;
+              ruleType: string;
+              severity: "blocking" | "warning" | "info";
+              passed: boolean;
+              skipped: boolean;
+              evaluationError: string;
+              explanation: string;
+              naturalLanguage: string;
+              inheritedFrom: string;
+            }
+
+            export interface Assessment {
+              semanticKernel: {
+                ontologyId: number;
+                ontologyVersion: string;
+                objectCode: ObjectCode;
+                instanceId: string;
+                /** 空字符串表示当前时刻的判定。 */
+                asOf: string;
+                temporalAttributes: string[];
+              };
+              decision: {
+                status: Decision;
+                recommendation: string;
+                recommendationCode: string;
+                decisionId: string;
+              };
+              ruleResults: RuleResult[];
+              explanation: unknown;
+              relatedContext: Record<string, unknown>;
+              crossSource: Record<string, unknown>;
+            }
+
+            export interface ExplainedAttribute {
+              attributeCode: string;
+              attributeName: string;
+              sourceColumn: string;
+              unit: string;
+              unitName: string;
+              derived: boolean;
+              derivedExpression: string;
+              value: unknown;
+              error?: string;
+              stateName?: string;
+              fromHistory?: boolean;
+            }
+
+            export interface ExplainedAggregate {
+              name: string;
+              definition: string;
+              value: unknown;
+              rowCount: number;
+              truncated: boolean;
+              error: string;
+            }
+
+            export interface TimelineEntry {
+              eventCode: string;
+              eventName: string;
+              category: string;
+              categoryLabel: string;
+              actor: string;
+              occurredAt: string;
+            }
+
+            export interface InstanceExplanation {
+              ontology: { id: number; name: string; version: string };
+              object: { code: string; name: string };
+              objectCode: ObjectCode;
+              instanceId: string;
+              source: { table: string; primaryKey: string; instanceId: string };
+              asOf: string;
+              attributes: ExplainedAttribute[];
+              aggregates: ExplainedAggregate[];
+              ancestors: string[];
+              timeline: TimelineEntry[];
+              explanation: string;
+              explanationParts?: Array<{ code: string; text: string } & Record<string, string | number>>;
+            }
+
+            export interface TimelineEvent extends TimelineEntry {
+              id: number;
+              payload: Record<string, unknown>;
+              payloadWarning: string;
+              recordedAt: string;
+              correlationId: string;
+            }
+
+            export interface EventHistory {
+              items: TimelineEvent[];
+              total: number;
+              truncated: boolean;
+            }
+
+            /** request 返回解码后的 JSON；非成功响应必须抛错。 */
+            export interface Transport {
+              request(method: string, path: string, body?: unknown): Promise<unknown>;
+            }
+
+            export class OntologyApiError extends Error {
+              readonly status: number;
+              readonly payload: unknown;
+              constructor(status: number, payload: unknown) {
+                const detail = payload !== null && typeof payload === "object" && "detail" in payload
+                  ? payload.detail : payload;
+                super(typeof detail === "string" ? detail : `HTTP ${status}`);
+                this.name = "OntologyApiError";
+                this.status = status;
+                this.payload = payload;
+              }
+            }
+
+            /** baseUrl 是服务来源（不含 /api 或 /v1）；令牌在每次请求时取得。 */
+            export class FetchTransport implements Transport {
+              private readonly baseUrl: string;
+              private readonly token: () => string;
+              constructor(baseUrl = "", token: () => string = () => "") {
+                this.baseUrl = baseUrl.replace(/\\/+$/, "");
+                this.token = token;
+              }
+              async request(method: string, path: string, body?: unknown): Promise<unknown> {
+                const headers: Record<string, string> = { Accept: "application/json" };
+                const token = this.token();
+                if (token) headers.Authorization = `Bearer ${token}`;
+                if (body !== undefined) headers["Content-Type"] = "application/json";
+                const response = await fetch(`${this.baseUrl}${path}`, {
+                  method, headers, credentials: "omit",
+                  ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+                });
+                const text = await response.text();
+                let payload: unknown = null;
+                try { payload = text ? JSON.parse(text) : null; }
+                catch {
+                  if (response.ok) throw new OntologyApiError(response.status, "Expected a JSON response");
+                  // A gateway's HTML/text error body is not part of the API contract.
+                  payload = null;
+                }
+                if (!response.ok) throw new OntologyApiError(response.status, payload);
+                return payload;
+              }
+            }
+
+            export class OntologyClient {
+              private readonly transport: Transport;
+              constructor(transport: Transport) { this.transport = transport; }
+
+              /** 调用当前服务并记录判定；asOf 是实例值的回溯时刻。 */
+              async assess(objectCode: ObjectCode, instanceId: string, asOf?: string): Promise<Assessment> {
+                const query = new URLSearchParams({ ontologyId: String(ONTOLOGY_ID) });
+                if (asOf) query.set("asOf", asOf);
+                return (await this.transport.request(
+                  "POST",
+                  `/v1/semantic/objects/${encodeURIComponent(objectCode)}/instances/${encodeURIComponent(instanceId)}/assess?${query}`,
+                )) as Assessment;
+              }
+
+              async explain(objectCode: ObjectCode, instanceId: string, asOf?: string): Promise<InstanceExplanation> {
+                const query = new URLSearchParams({ ontologyId: String(ONTOLOGY_ID) });
+                if (asOf) query.set("asOf", asOf);
+                return (await this.transport.request(
+                  "GET",
+                  `/v1/semantic/objects/${encodeURIComponent(objectCode)}/instances/${encodeURIComponent(instanceId)}/explain?${query}`,
+                )) as InstanceExplanation;
+              }
+
+              async timeline(objectCode: ObjectCode, instanceId: string): Promise<EventHistory> {
+                return (await this.transport.request(
+                  "GET",
+                  `/v1/ontologies/${ONTOLOGY_ID}/objects/${encodeURIComponent(objectCode)}/instances/${encodeURIComponent(instanceId)}/events`,
+                )) as EventHistory;
+              }
+            }
+            """).splitlines(),
     ]
 
 

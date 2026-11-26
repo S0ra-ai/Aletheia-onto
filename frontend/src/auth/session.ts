@@ -11,6 +11,7 @@ export interface AuthUser {
   displayName: string;
   roleCode: string;
   capabilities: string[];
+  credentialType?: 'session' | 'api_key';
 }
 
 const TOKEN_KEY = 'ontology.session.token';

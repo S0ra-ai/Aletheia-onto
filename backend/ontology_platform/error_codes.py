@@ -71,6 +71,16 @@ AUTH_TOKEN_EXPIRED = "token_expired"
 AUTH_TOKEN_REVOKED = "token_revoked"
 AUTH_USER_NOT_FOUND = "user_not_found"
 AUTH_USER_STATUS_INVALID = "user_status_invalid"
+USER_SELF_DISABLE = "user_self_disable"
+USER_ROLE_SELF_ADMIN_LOCKOUT = "user_role_self_admin_lockout"
+USER_SELF_DELETE = "user_self_delete"
+API_KEY_NAME_INVALID = "api_key_name_invalid"
+API_KEY_ROLE_UNSUPPORTED = "api_key_role_unsupported"
+API_KEY_EXPIRY_INVALID = "api_key_expiry_invalid"
+API_KEY_NAME_EXISTS = "api_key_name_exists"
+API_KEY_NOT_FOUND = "api_key_not_found"
+API_KEY_SESSION_ONLY = "api_key_session_only"
+TOOL_EXECUTION_NOT_FOUND = "tool_execution_not_found"
 
 # -- Things that are not there --
 ONTOLOGY_NOT_FOUND = "ontology_not_found"
@@ -95,13 +105,18 @@ PUBLISHED_MAPPINGS_IMMUTABLE = "published_mappings_immutable"
 PUBLISHED_RULES_IMMUTABLE = "published_rules_immutable"
 PUBLISHED_RULES_UNDELETABLE = "published_rules_undeletable"
 PUBLISHED_KNOWLEDGE_IMMUTABLE = "published_knowledge_immutable"
+MODEL_VERSION_IMMUTABLE = "model_version_immutable"
 PUBLISHED_CANNOT_REGENERATE = "published_cannot_regenerate"
 DERIVE_REQUIRES_PUBLISHED = "derive_requires_published"
 MAPPINGS_STILL_PENDING = "mappings_still_pending"
 ONTOLOGY_NOT_PUBLISHABLE = "ontology_not_publishable"
 ONTOLOGY_VERSION_EXISTS = "ontology_version_exists"
+ONTOLOGY_VERSION_INVALID = "ontology_version_invalid"
 RELEASE_GATE_BLOCKED = "release_gate_blocked"
 MAPPING_NOT_FOUND = "mapping_not_found"
+MAPPING_REVIEW_SELECTION_INVALID = "mapping_review_selection_invalid"
+MAPPING_REVIEW_SELECTION_MISSING = "mapping_review_selection_missing"
+MAPPING_REVIEW_SELECTION_STALE = "mapping_review_selection_stale"
 RULE_SCOPE_OBJECT_NOT_FOUND = "rule_scope_object_not_found"
 RULE_TYPE_UNSUPPORTED = "rule_type_unsupported"
 RULE_SEVERITY_UNSUPPORTED = "rule_severity_unsupported"
@@ -109,6 +124,17 @@ RULE_EXPRESSION_NOT_EXECUTABLE = "rule_expression_not_executable"
 RULE_OVERRIDE_NOT_SUPERIOR = "rule_override_not_superior"
 RULE_OVERRIDE_SELF = "rule_override_self"
 RULE_OVERRIDDEN_MISSING = "rule_overridden_missing"
+CODEGEN_REQUIRES_PUBLISHED = "codegen_requires_published"
+CODEGEN_NO_OBJECTS = "codegen_no_objects"
+CODEGEN_IDENTIFIER_INVALID = "codegen_identifier_invalid"
+CODEGEN_TYPE_COLLISION = "codegen_type_collision"
+CODEGEN_FIELD_COLLISION = "codegen_field_collision"
+BUNDLE_INVALID = "bundle_invalid"
+BUNDLE_REQUIRES_PUBLISHED = "bundle_requires_published"
+BUNDLE_SOURCE_BINDING_INCOMPLETE = "bundle_source_binding_incomplete"
+BUNDLE_SOURCE_TABLE_MISSING = "bundle_source_table_missing"
+BUNDLE_SOURCE_COLUMN_MISSING = "bundle_source_column_missing"
+BUNDLE_LIMIT_EXCEEDED = "bundle_limit_exceeded"
 
 # The same refusal in eleven modules: each declares its own editable artefact on a published
 # ontology, and all of them say the same thing with a different noun. One code, one sentence
@@ -192,6 +218,93 @@ MIGRATION_FAILED = "migration_failed"
 SCAFFOLD_PROJECT_NAME_INVALID = "scaffold_project_name_invalid"
 SCAFFOLD_FILES_EXIST = "scaffold_files_exist"
 SCAFFOLD_EXTENSION_UNKNOWN = "scaffold_extension_unknown"
+ROLE_CODE_REQUIRED = "role_code_required"
+ROLE_NAME_REQUIRED = "role_name_required"
+ROLE_EXISTS = "role_exists"
+ROLE_CAPABILITY_UNKNOWN = "role_capability_unknown"
+ROLE_CAPABILITY_REQUIRED = "role_capability_required"
+ROLE_NOT_FOUND = "role_not_found"
+ROLE_SYSTEM_IMMUTABLE = "role_system_immutable"
+ROLE_SELF_ADMIN_LOCKOUT = "role_self_admin_lockout"
+ROLE_IN_USE = "role_in_use"
+GLOSSARY_TERM_REQUIRED = "glossary_term_required"
+GLOSSARY_TERM_INVALID = "glossary_term_invalid"
+GLOSSARY_KIND_UNSUPPORTED = "glossary_kind_unsupported"
+GLOSSARY_STATUS_INVALID = "glossary_status_invalid"
+GLOSSARY_WEIGHT_INVALID = "glossary_weight_invalid"
+GLOSSARY_OBJECT_UNBOUND = "glossary_object_unbound"
+GLOSSARY_NAME_CONFLICT = "glossary_name_conflict"
+GLOSSARY_TERM_EXISTS = "glossary_term_exists"
+GLOSSARY_TERM_NOT_FOUND = "glossary_term_not_found"
+GLOSSARY_QUERY_REQUIRED = "glossary_query_required"
+VALUE_TYPE_IDENTIFIER_INVALID = "value_type_identifier_invalid"
+VALUE_TYPE_NAME_REQUIRED = "value_type_name_required"
+VALUE_TYPE_BASE_UNSUPPORTED = "value_type_base_unsupported"
+VALUE_TYPE_STATUS_INVALID = "value_type_status_invalid"
+VALUE_TYPE_ENUM_LIST_INVALID = "value_type_enum_list_invalid"
+VALUE_TYPE_ENUM_LIMIT = "value_type_enum_limit"
+VALUE_TYPE_ENUM_VALUE_INVALID = "value_type_enum_value_invalid"
+VALUE_TYPE_ENUM_VALUE_EMPTY = "value_type_enum_value_empty"
+VALUE_TYPE_ENUM_VALUE_LENGTH = "value_type_enum_value_length"
+VALUE_TYPE_ENUM_DUPLICATE = "value_type_enum_duplicate"
+VALUE_TYPE_ENUM_BASE_INVALID = "value_type_enum_base_invalid"
+VALUE_TYPE_PATTERN_BASE_INVALID = "value_type_pattern_base_invalid"
+VALUE_TYPE_PATTERN_TOO_LONG = "value_type_pattern_too_long"
+VALUE_TYPE_PATTERN_INVALID = "value_type_pattern_invalid"
+VALUE_TYPE_RANGE_BASE_INVALID = "value_type_range_base_invalid"
+VALUE_TYPE_LENGTH_BASE_INVALID = "value_type_length_base_invalid"
+VALUE_TYPE_BOUND_INVALID = "value_type_bound_invalid"
+VALUE_TYPE_BOUND_ORDER = "value_type_bound_order"
+VALUE_TYPE_LENGTH_INTEGER = "value_type_length_integer"
+VALUE_TYPE_LENGTH_BOUNDS = "value_type_length_bounds"
+VALUE_TYPE_LENGTH_ORDER = "value_type_length_order"
+VALUE_TYPE_EXAMPLE_INVALID = "value_type_example_invalid"
+VALUE_TYPE_EXISTS = "value_type_exists"
+VALUE_TYPE_NOT_FOUND = "value_type_not_found"
+VALUE_TYPE_IN_USE = "value_type_in_use"
+VALUE_TYPE_ARCHIVED = "value_type_archived"
+VALUE_TYPE_INCOMPATIBLE = "value_type_incompatible"
+METRIC_CODE_INVALID = "metric_code_invalid"
+METRIC_NAME_INVALID = "metric_name_invalid"
+METRIC_DESCRIPTION_INVALID = "metric_description_invalid"
+METRIC_OBJECT_NOT_FOUND = "metric_object_not_found"
+METRIC_AGGREGATION_UNSUPPORTED = "metric_aggregation_unsupported"
+METRIC_MEASURE_FORBIDDEN = "metric_measure_forbidden"
+METRIC_MEASURE_REQUIRED = "metric_measure_required"
+METRIC_MEASURE_NOT_FOUND = "metric_measure_not_found"
+METRIC_MEASURE_TYPE_INVALID = "metric_measure_type_invalid"
+METRIC_DIMENSION_INVALID = "metric_dimension_invalid"
+METRIC_DIMENSION_DUPLICATE = "metric_dimension_duplicate"
+METRIC_DIMENSION_LIMIT = "metric_dimension_limit"
+METRIC_DIMENSION_NOT_FOUND = "metric_dimension_not_found"
+METRIC_FILTER_INVALID = "metric_filter_invalid"
+METRIC_FILTER_NOT_EXECUTABLE = "metric_filter_not_executable"
+METRIC_FILTER_UNKNOWN = "metric_filter_unknown"
+METRIC_STATUS_INVALID = "metric_status_invalid"
+METRIC_EXISTS = "metric_exists"
+METRIC_NOT_FOUND = "metric_not_found"
+METRIC_NOTE_INVALID = "metric_note_invalid"
+METRIC_WRITE_BLOCKED = "metric_write_blocked"
+METRIC_TRANSITION_INVALID = "metric_transition_invalid"
+ANALYTICS_EXPRESSION_UNSUPPORTED = "analytics_expression_unsupported"
+ANALYTICS_BOOKMARK_INVALID = "analytics_bookmark_invalid"
+ANALYTICS_ADAPTER_UNSUPPORTED = "analytics_adapter_unsupported"
+ANALYTICS_OBJECT_REQUIRED = "analytics_object_required"
+ANALYTICS_QUESTION_INVALID = "analytics_question_invalid"
+OPERATION_CODE_INVALID = "operation_code_invalid"
+OPERATION_NAME_INVALID = "operation_name_invalid"
+OPERATION_DESCRIPTION_INVALID = "operation_description_invalid"
+OPERATION_OBJECT_NOT_FOUND = "operation_object_not_found"
+OPERATION_TYPE_UNSUPPORTED = "operation_type_unsupported"
+OPERATION_ATTRIBUTE_INVALID = "operation_attribute_invalid"
+OPERATION_ATTRIBUTE_DUPLICATE = "operation_attribute_duplicate"
+OPERATION_ATTRIBUTE_NOT_FOUND = "operation_attribute_not_found"
+OPERATION_PRECONDITION_INVALID = "operation_precondition_invalid"
+OPERATION_PRECONDITION_NOT_EXECUTABLE = "operation_precondition_not_executable"
+OPERATION_PRECONDITION_UNKNOWN = "operation_precondition_unknown"
+OPERATION_REVIEW_ROLE_INVALID = "operation_review_role_invalid"
+OPERATION_EXISTS = "operation_exists"
+OPERATION_NOT_FOUND = "operation_not_found"
 
 
 # `code -> the sentences that mean it`, in the platform's own words.
@@ -201,6 +314,19 @@ SCAFFOLD_EXTENSION_UNKNOWN = "scaffold_extension_unknown"
 # spellings are listed against the code rather than merged into one sentence, because
 # changing what a domain module says is a different change from naming what it says.
 TEMPLATES: dict[str, tuple[str, ...]] = {
+    "model_draft_required": ("模型编辑要求草案版本，请先派生新版本。",),
+    "model_identifier_invalid": ("模型编码需为字母或下划线开头的标识符，最长 64 字符。",),
+    "model_name_required": ("模型名称不能为空。",),
+    "model_identity_immutable": ("模型标识不可修改，请新建模型项。",),
+    "model_attribute_collision": ("模型属性编码与来源字段冲突: {elementCode}",),
+    "model_element_missing": ("模型项不存在: {kind}/{elementId}",),
+    "model_element_exists": ("模型项已存在: {elementCode}",),
+    "model_dependencies": ("模型项仍被依赖: {reference}",),
+    "model_binding_invalid": (
+        "模型来源绑定不合法: source_table:{elementId}",
+        "模型来源绑定不合法: source_column:{elementId}",
+    ),
+    "model_type_invalid": ("模型类型不支持: {value}",),
     AUTH_LOGIN_FAILED: ("用户名或密码不正确",),
     AUTH_ACCOUNT_DISABLED: ("用户已被禁用",),
     AUTH_CURRENT_PASSWORD_WRONG: ("当前密码不正确",),
@@ -213,6 +339,16 @@ TEMPLATES: dict[str, tuple[str, ...]] = {
     AUTH_TOKEN_REVOKED: ("访问令牌已失效，请重新登录",),
     AUTH_USER_NOT_FOUND: ("用户不存在: {username}",),
     AUTH_USER_STATUS_INVALID: ("用户状态只能是 active 或 disabled",),
+    USER_SELF_DISABLE: ("不能禁用当前登录账号。",),
+    USER_ROLE_SELF_ADMIN_LOCKOUT: ("不能移除当前登录账号的平台管理能力。",),
+    USER_SELF_DELETE: ("不能删除当前登录账号。",),
+    API_KEY_NAME_INVALID: ("API Key 名称须为 1 至 100 个字符，且不能包含控制字符。",),
+    API_KEY_ROLE_UNSUPPORTED: ("API Key 角色不受支持: {roleCode}",),
+    API_KEY_EXPIRY_INVALID: ("API Key 有效期须为 1 至 {limit} 天。",),
+    API_KEY_NAME_EXISTS: ("API Key 名称已存在: {name}",),
+    API_KEY_NOT_FOUND: ("API Key 不存在: {keyId}",),
+    API_KEY_SESSION_ONLY: ("该操作需要用户会话，API Key 不能执行。",),
+    TOOL_EXECUTION_NOT_FOUND: ("工具执行记录不存在: {logId}",),
     ONTOLOGY_NOT_FOUND: ("本体不存在: {ontologyId}",),
     DATA_SOURCE_NOT_FOUND: ("数据源不存在: {dataSourceId}", "数据源不存在"),
     OBJECT_NOT_FOUND: ("业务对象不存在: {objectCode}",),
@@ -231,6 +367,7 @@ TEMPLATES: dict[str, tuple[str, ...]] = {
     PUBLISHED_RULES_IMMUTABLE: ("已发布本体的规则不可直接修改，请派生新版本。",),
     PUBLISHED_RULES_UNDELETABLE: ("已发布本体的规则不可直接删除，请派生新版本。",),
     PUBLISHED_KNOWLEDGE_IMMUTABLE: ("已发布本体不可新增知识条目，请派生新版本。",),
+    MODEL_VERSION_IMMUTABLE: ("当前本体版本不可修改模型声明，请派生新版本。",),
     # Eight more artefacts on a published ontology, each with its own noun written into the
     # sentence by the module that owns it. One code each rather than one parameterised code:
     # the noun is not a variable in the source, so a single template cannot match all eight,
@@ -253,8 +390,27 @@ TEMPLATES: dict[str, tuple[str, ...]] = {
     MAPPINGS_STILL_PENDING: ("仍有 {count} 条语义映射待审核，不能发布本体。",),
     ONTOLOGY_NOT_PUBLISHABLE: ("当前本体状态不可发布: {status}",),
     ONTOLOGY_VERSION_EXISTS: ("本体版本已存在: {name} {version}",),
+    ONTOLOGY_VERSION_INVALID: ("版本号须为 1 至 50 个字符，且不能包含控制字符。",),
     RELEASE_GATE_BLOCKED: ("发布门禁未通过，存在 {count} 项阻断项，不能发布本体。{detail}",),
     MAPPING_NOT_FOUND: ("语义映射不存在: {mappingId}",),
+    MAPPING_REVIEW_SELECTION_INVALID: ("请选择 1 至 {limit} 条不重复的有效映射。",),
+    MAPPING_REVIEW_SELECTION_MISSING: ("所选映射不存在或不属于当前本体，请刷新后重新选择。",),
+    MAPPING_REVIEW_SELECTION_STALE: ("所选映射已被审核，请刷新后重新选择。",),
+    CODEGEN_REQUIRES_PUBLISHED: (
+        "本体 {ontologyId} 当前为 {status}，仅已发布本体可生成代码。"
+        "草案的对象与属性会在映射审核期间变动，据此生成的类型描述的是没人同意过的模型。"
+        "本地迭代可传 allow_draft=True。",
+    ),
+    CODEGEN_NO_OBJECTS: ("本体 {ontologyId} 没有业务对象，无可生成内容",),
+    CODEGEN_IDENTIFIER_INVALID: ("业务对象编码 {objectCode} 不含可用于类型名的字符，请改为 ASCII 编码",),
+    CODEGEN_TYPE_COLLISION: ("生成类型名冲突: {objectCode} -> {typeName}。请调整业务对象编码。",),
+    CODEGEN_FIELD_COLLISION: ("生成字段名冲突: {objectCode}。属性与关系编码必须互不重复。",),
+    BUNDLE_INVALID: ("模型包格式无效: {reason}",),
+    BUNDLE_REQUIRES_PUBLISHED: ("本体 {ontologyId} 当前为 {status}，仅已发布本体可导出模型包。",),
+    BUNDLE_SOURCE_BINDING_INCOMPLETE: ("模型包来源绑定不完整。{detail}",),
+    BUNDLE_SOURCE_TABLE_MISSING: ("目标数据源中找不到表 {table}（来源 {sourceKey}），模型包未导入。",),
+    BUNDLE_SOURCE_COLUMN_MISSING: ("目标表 {table} 中找不到字段 {column}，模型包未导入。",),
+    BUNDLE_LIMIT_EXCEEDED: ("模型包超过导入上限：{section} 最多 {limit} 项。",),
     RULE_SCOPE_OBJECT_NOT_FOUND: ("规则适用业务对象不存在: {objectCode}",),
     RULE_TYPE_UNSUPPORTED: ("不支持的规则类型: {ruleType}",),
     RULE_SEVERITY_UNSUPPORTED: ("不支持的规则严重级别: {severity}",),
@@ -322,6 +478,137 @@ TEMPLATES: dict[str, tuple[str, ...]] = {
     ),
     SCAFFOLD_FILES_EXIST: ("以下文件已存在，未做任何修改: {files}。生成到新目录再对比合并——脚手架不覆盖既有代码。",),
     SCAFFOLD_EXTENSION_UNKNOWN: ("未知扩展点 {extension}，可选: {supported}",),
+    ROLE_CODE_REQUIRED: ("角色编码不能为空。",),
+    ROLE_NAME_REQUIRED: ("角色名称不能为空。",),
+    ROLE_EXISTS: ("角色已存在: {roleCode}",),
+    ROLE_CAPABILITY_UNKNOWN: ("角色权限包含未知能力: {capability}",),
+    ROLE_CAPABILITY_REQUIRED: ("角色至少需要一个权限能力。",),
+    ROLE_NOT_FOUND: ("角色不存在: {roleId}",),
+    ROLE_SYSTEM_IMMUTABLE: ("内置或系统角色的权限不能修改: {roleCode}",),
+    ROLE_SELF_ADMIN_LOCKOUT: ("不能移除当前登录账号角色中的平台管理能力。",),
+    ROLE_IN_USE: ("角色仍被使用: 用户 {users}、有效 API Key {apiKeys}、SSO 映射 {ssoMappings}",),
+    GLOSSARY_TERM_REQUIRED: ("术语不能为空。",),
+    GLOSSARY_TERM_INVALID: ("术语须为 1 至 64 个字符，且不能包含控制字符。",),
+    GLOSSARY_KIND_UNSUPPORTED: ("术语类型不受支持: {kind}",),
+    GLOSSARY_STATUS_INVALID: ("术语状态必须是 active 或 disabled: {status}",),
+    GLOSSARY_WEIGHT_INVALID: ("术语权重须为 0 至 1000 的整数。",),
+    GLOSSARY_OBJECT_UNBOUND: ("对象未绑定来源表，无法登记术语。",),
+    GLOSSARY_NAME_CONFLICT: ("术语与另一个业务对象的编码或名称冲突: {term}",),
+    GLOSSARY_TERM_EXISTS: ("该对象已登记术语: {term}",),
+    GLOSSARY_TERM_NOT_FOUND: ("术语不存在: {termId}",),
+    GLOSSARY_QUERY_REQUIRED: ("请输入要检查的说法。",),
+    VALUE_TYPE_IDENTIFIER_INVALID: ("值类型编码需为字母或下划线开头的标识符，最长 64 字符。",),
+    VALUE_TYPE_NAME_REQUIRED: ("值类型名称不能为空。",),
+    VALUE_TYPE_BASE_UNSUPPORTED: ("值类型基类型不受支持: {baseType}",),
+    VALUE_TYPE_STATUS_INVALID: ("值类型状态必须是 active 或 archived。",),
+    VALUE_TYPE_ENUM_LIST_INVALID: ("枚举取值必须是 JSON 数组。",),
+    VALUE_TYPE_ENUM_LIMIT: ("枚举取值最多 {limit} 个。",),
+    VALUE_TYPE_ENUM_VALUE_INVALID: ("枚举取值必须是字符串。",),
+    VALUE_TYPE_ENUM_VALUE_EMPTY: ("枚举取值不能为空。",),
+    VALUE_TYPE_ENUM_VALUE_LENGTH: ("枚举取值最长 200 字符，且不能包含控制字符。",),
+    VALUE_TYPE_ENUM_DUPLICATE: ("枚举取值重复: {value}",),
+    VALUE_TYPE_ENUM_BASE_INVALID: ("只有文本类型可以声明枚举取值。",),
+    VALUE_TYPE_PATTERN_BASE_INVALID: ("只有文本类型可以声明正则约束。",),
+    VALUE_TYPE_PATTERN_TOO_LONG: ("正则表达式最长 {limit} 字符。",),
+    VALUE_TYPE_PATTERN_INVALID: ("正则表达式不合法: {reason}",),
+    VALUE_TYPE_RANGE_BASE_INVALID: ("只有整数或数值类型可以声明取值范围。",),
+    VALUE_TYPE_LENGTH_BASE_INVALID: ("只有文本类型可以声明长度范围。",),
+    VALUE_TYPE_BOUND_INVALID: (
+        "最小取值必须是数字。",
+        "最大取值必须是数字。",
+    ),
+    VALUE_TYPE_BOUND_ORDER: ("最小取值不能大于最大取值。",),
+    VALUE_TYPE_LENGTH_INTEGER: ("长度范围必须是整数。",),
+    VALUE_TYPE_LENGTH_BOUNDS: ("长度范围须在 0 至 100000 之间。",),
+    VALUE_TYPE_LENGTH_ORDER: ("最小长度不能大于最大长度。",),
+    VALUE_TYPE_EXAMPLE_INVALID: ("示例值最长 200 字符，且不能包含控制字符。",),
+    VALUE_TYPE_EXISTS: ("值类型已存在: {typeCode}",),
+    VALUE_TYPE_NOT_FOUND: ("值类型不存在: {valueTypeId}",),
+    VALUE_TYPE_IN_USE: (
+        "值类型仍被 {count} 个属性使用，不能停用。",
+        "值类型仍被 {count} 个属性使用，不能删除。",
+    ),
+    VALUE_TYPE_ARCHIVED: ("值类型已停用，不能绑定: {typeCode}",),
+    VALUE_TYPE_INCOMPATIBLE: ("值类型 {typeCode} 的基类型 {baseType} 与属性类型 {dataType} 不兼容。",),
+    METRIC_CODE_INVALID: ("指标编码需为字母或下划线开头的标识符，最长 64 字符。",),
+    METRIC_NAME_INVALID: (
+        "指标名称不能为空。",
+        "指标名称最长 255 字符，且不能包含控制字符。",
+    ),
+    METRIC_DESCRIPTION_INVALID: ("指标说明最长 4000 字符，且不能包含控制字符。",),
+    METRIC_OBJECT_NOT_FOUND: ("指标所属业务对象不存在: {objectCode}",),
+    METRIC_AGGREGATION_UNSUPPORTED: ("指标聚合方式不受支持: {aggregation}",),
+    METRIC_MEASURE_FORBIDDEN: ("count 指标不指定度量属性。",),
+    METRIC_MEASURE_REQUIRED: ("{aggregation} 指标必须指定度量属性。",),
+    METRIC_MEASURE_NOT_FOUND: ("指标度量属性不存在: {objectCode}.{attributeCode}",),
+    METRIC_MEASURE_TYPE_INVALID: (
+        "指标度量属性必须是数值类型: {objectCode}.{attributeCode}",
+        "指标度量属性必须是数值或日期类型: {objectCode}.{attributeCode}",
+    ),
+    METRIC_DIMENSION_INVALID: (
+        "指标维度不能为空。",
+        "指标维度必须是属性编码数组。",
+    ),
+    METRIC_DIMENSION_DUPLICATE: ("指标维度重复: {attributeCode}",),
+    METRIC_DIMENSION_LIMIT: ("指标维度最多 {limit} 个。",),
+    METRIC_DIMENSION_NOT_FOUND: ("指标维度必须是当前对象的属性: {objectCode}.{attributeCode}",),
+    METRIC_FILTER_INVALID: ("指标过滤表达式最长 4000 字符，且不能包含控制字符。",),
+    METRIC_FILTER_NOT_EXECUTABLE: ("指标过滤表达式不可执行: {reason}",),
+    METRIC_FILTER_UNKNOWN: ("指标过滤表达式引用了不存在的属性: {attributes}",),
+    METRIC_STATUS_INVALID: ("指标状态必须为 draft、certified 或 deprecated。",),
+    METRIC_EXISTS: ("指标已存在: {metricCode}",),
+    METRIC_NOT_FOUND: ("指标不存在: {metricId}",),
+    METRIC_NOTE_INVALID: ("指标认证备注最长 4000 字符，且不能包含控制字符。",),
+    METRIC_WRITE_BLOCKED: (
+        "已弃用的指标不能直接编辑，请先恢复为草案。",
+        "只有草案指标可以删除；已认证指标请先弃用。",
+    ),
+    METRIC_TRANSITION_INVALID: (
+        "已废弃的本体不能变更指标认证状态。",
+        "已弃用的指标不能直接认证，请先恢复为草案。",
+        "指标已经处于弃用状态。",
+        "只有已弃用的指标可以恢复。",
+    ),
+    ANALYTICS_EXPRESSION_UNSUPPORTED: (
+        "过滤表达式包含不支持的算术运算。",
+        "过滤表达式中的 is/is not 仅支持与 null 比较。",
+        "过滤表达式包含不支持的比较运算。",
+        "过滤表达式包含不支持的字面量。",
+    ),
+    ANALYTICS_BOOKMARK_INVALID: (
+        "看板名称须为 1 至 255 个字符，且不能包含控制字符。",
+        "只有创建者或管理员可以删除该看板。",
+    ),
+    ANALYTICS_ADAPTER_UNSUPPORTED: ("该数据源适配器不支持分析查询。",),
+    ANALYTICS_OBJECT_REQUIRED: ("请提供业务对象或可匹配的指标。",),
+    ANALYTICS_QUESTION_INVALID: ("问题最长 2000 字符，且不能包含控制字符。",),
+    OPERATION_CODE_INVALID: ("操作编码需为字母或下划线开头的标识符，最长 64 字符。",),
+    OPERATION_NAME_INVALID: (
+        "操作名称不能为空。",
+        "操作名称最长 255 字符，且不能包含控制字符。",
+    ),
+    OPERATION_DESCRIPTION_INVALID: ("操作说明最长 4000 字符，且不能包含控制字符。",),
+    OPERATION_OBJECT_NOT_FOUND: ("操作所属业务对象不存在: {objectCode}",),
+    OPERATION_TYPE_UNSUPPORTED: ("操作类型不受支持: {kind}",),
+    OPERATION_ATTRIBUTE_INVALID: (
+        "操作输入属性必须是属性编码数组。",
+        "操作输出属性必须是属性编码数组。",
+        "操作输入属性不能包含空值。",
+        "操作输出属性不能包含空值。",
+        "操作输入属性最多 100 个。",
+        "操作输出属性最多 100 个。",
+    ),
+    OPERATION_ATTRIBUTE_DUPLICATE: (
+        "操作输入属性重复: {attributeCode}",
+        "操作输出属性重复: {attributeCode}",
+    ),
+    OPERATION_ATTRIBUTE_NOT_FOUND: ("操作属性不存在: {objectCode}.{attributeCode}",),
+    OPERATION_PRECONDITION_INVALID: ("操作前置条件最长 4000 字符，且不能包含控制字符。",),
+    OPERATION_PRECONDITION_NOT_EXECUTABLE: ("操作前置条件不可执行: {reason}",),
+    OPERATION_PRECONDITION_UNKNOWN: ("操作前置条件引用了不存在的属性: {attributes}",),
+    OPERATION_REVIEW_ROLE_INVALID: ("复核角色最长 100 字符，且不能包含控制字符。",),
+    OPERATION_EXISTS: ("操作已存在: {operation}",),
+    OPERATION_NOT_FOUND: ("操作不存在: {operation}",),
     QUESTION_REQUIRED: ("问题不能为空",),
     FILE_NAME_REQUIRED: ("文件名不能为空",),
     FILE_CONTENT_EMPTY: ("文件内容为空",),
@@ -722,6 +1009,16 @@ def decorate(detail: Any) -> dict[str, Any]:
 # constant was declared above it; the extension-author batch is appended at the end, and a tuple
 # that references names defined below it is a NameError at import.
 CODES: tuple[str, ...] = (
+    "model_draft_required",
+    "model_identifier_invalid",
+    "model_name_required",
+    "model_identity_immutable",
+    "model_attribute_collision",
+    "model_element_missing",
+    "model_element_exists",
+    "model_dependencies",
+    "model_binding_invalid",
+    "model_type_invalid",
     AUTH_LOGIN_FAILED,
     AUTH_ACCOUNT_DISABLED,
     AUTH_CURRENT_PASSWORD_WRONG,
@@ -734,6 +1031,16 @@ CODES: tuple[str, ...] = (
     AUTH_TOKEN_REVOKED,
     AUTH_USER_NOT_FOUND,
     AUTH_USER_STATUS_INVALID,
+    USER_SELF_DISABLE,
+    USER_ROLE_SELF_ADMIN_LOCKOUT,
+    USER_SELF_DELETE,
+    API_KEY_NAME_INVALID,
+    API_KEY_ROLE_UNSUPPORTED,
+    API_KEY_EXPIRY_INVALID,
+    API_KEY_NAME_EXISTS,
+    API_KEY_NOT_FOUND,
+    API_KEY_SESSION_ONLY,
+    TOOL_EXECUTION_NOT_FOUND,
     ONTOLOGY_NOT_FOUND,
     DATA_SOURCE_NOT_FOUND,
     OBJECT_NOT_FOUND,
@@ -752,13 +1059,29 @@ CODES: tuple[str, ...] = (
     PUBLISHED_RULES_IMMUTABLE,
     PUBLISHED_RULES_UNDELETABLE,
     PUBLISHED_KNOWLEDGE_IMMUTABLE,
+    MODEL_VERSION_IMMUTABLE,
     PUBLISHED_CANNOT_REGENERATE,
     DERIVE_REQUIRES_PUBLISHED,
     MAPPINGS_STILL_PENDING,
     ONTOLOGY_NOT_PUBLISHABLE,
     ONTOLOGY_VERSION_EXISTS,
+    ONTOLOGY_VERSION_INVALID,
     RELEASE_GATE_BLOCKED,
     MAPPING_NOT_FOUND,
+    MAPPING_REVIEW_SELECTION_INVALID,
+    MAPPING_REVIEW_SELECTION_MISSING,
+    MAPPING_REVIEW_SELECTION_STALE,
+    CODEGEN_REQUIRES_PUBLISHED,
+    CODEGEN_NO_OBJECTS,
+    CODEGEN_IDENTIFIER_INVALID,
+    CODEGEN_TYPE_COLLISION,
+    CODEGEN_FIELD_COLLISION,
+    BUNDLE_INVALID,
+    BUNDLE_REQUIRES_PUBLISHED,
+    BUNDLE_SOURCE_BINDING_INCOMPLETE,
+    BUNDLE_SOURCE_TABLE_MISSING,
+    BUNDLE_SOURCE_COLUMN_MISSING,
+    BUNDLE_LIMIT_EXCEEDED,
     RULE_SCOPE_OBJECT_NOT_FOUND,
     RULE_TYPE_UNSUPPORTED,
     RULE_SEVERITY_UNSUPPORTED,
@@ -827,6 +1150,93 @@ CODES: tuple[str, ...] = (
     SCAFFOLD_PROJECT_NAME_INVALID,
     SCAFFOLD_FILES_EXIST,
     SCAFFOLD_EXTENSION_UNKNOWN,
+    ROLE_CODE_REQUIRED,
+    ROLE_NAME_REQUIRED,
+    ROLE_EXISTS,
+    ROLE_CAPABILITY_UNKNOWN,
+    ROLE_CAPABILITY_REQUIRED,
+    ROLE_NOT_FOUND,
+    ROLE_SYSTEM_IMMUTABLE,
+    ROLE_SELF_ADMIN_LOCKOUT,
+    ROLE_IN_USE,
+    GLOSSARY_TERM_REQUIRED,
+    GLOSSARY_TERM_INVALID,
+    GLOSSARY_KIND_UNSUPPORTED,
+    GLOSSARY_STATUS_INVALID,
+    GLOSSARY_WEIGHT_INVALID,
+    GLOSSARY_OBJECT_UNBOUND,
+    GLOSSARY_NAME_CONFLICT,
+    GLOSSARY_TERM_EXISTS,
+    GLOSSARY_TERM_NOT_FOUND,
+    GLOSSARY_QUERY_REQUIRED,
+    VALUE_TYPE_IDENTIFIER_INVALID,
+    VALUE_TYPE_NAME_REQUIRED,
+    VALUE_TYPE_BASE_UNSUPPORTED,
+    VALUE_TYPE_STATUS_INVALID,
+    VALUE_TYPE_ENUM_LIST_INVALID,
+    VALUE_TYPE_ENUM_LIMIT,
+    VALUE_TYPE_ENUM_VALUE_INVALID,
+    VALUE_TYPE_ENUM_VALUE_EMPTY,
+    VALUE_TYPE_ENUM_VALUE_LENGTH,
+    VALUE_TYPE_ENUM_DUPLICATE,
+    VALUE_TYPE_ENUM_BASE_INVALID,
+    VALUE_TYPE_PATTERN_BASE_INVALID,
+    VALUE_TYPE_PATTERN_TOO_LONG,
+    VALUE_TYPE_PATTERN_INVALID,
+    VALUE_TYPE_RANGE_BASE_INVALID,
+    VALUE_TYPE_LENGTH_BASE_INVALID,
+    VALUE_TYPE_BOUND_INVALID,
+    VALUE_TYPE_BOUND_ORDER,
+    VALUE_TYPE_LENGTH_INTEGER,
+    VALUE_TYPE_LENGTH_BOUNDS,
+    VALUE_TYPE_LENGTH_ORDER,
+    VALUE_TYPE_EXAMPLE_INVALID,
+    VALUE_TYPE_EXISTS,
+    VALUE_TYPE_NOT_FOUND,
+    VALUE_TYPE_IN_USE,
+    VALUE_TYPE_ARCHIVED,
+    VALUE_TYPE_INCOMPATIBLE,
+    METRIC_CODE_INVALID,
+    METRIC_NAME_INVALID,
+    METRIC_DESCRIPTION_INVALID,
+    METRIC_OBJECT_NOT_FOUND,
+    METRIC_AGGREGATION_UNSUPPORTED,
+    METRIC_MEASURE_FORBIDDEN,
+    METRIC_MEASURE_REQUIRED,
+    METRIC_MEASURE_NOT_FOUND,
+    METRIC_MEASURE_TYPE_INVALID,
+    METRIC_DIMENSION_INVALID,
+    METRIC_DIMENSION_DUPLICATE,
+    METRIC_DIMENSION_LIMIT,
+    METRIC_DIMENSION_NOT_FOUND,
+    METRIC_FILTER_INVALID,
+    METRIC_FILTER_NOT_EXECUTABLE,
+    METRIC_FILTER_UNKNOWN,
+    METRIC_STATUS_INVALID,
+    METRIC_EXISTS,
+    METRIC_NOT_FOUND,
+    METRIC_NOTE_INVALID,
+    METRIC_WRITE_BLOCKED,
+    METRIC_TRANSITION_INVALID,
+    ANALYTICS_EXPRESSION_UNSUPPORTED,
+    ANALYTICS_BOOKMARK_INVALID,
+    ANALYTICS_ADAPTER_UNSUPPORTED,
+    ANALYTICS_OBJECT_REQUIRED,
+    ANALYTICS_QUESTION_INVALID,
+    OPERATION_CODE_INVALID,
+    OPERATION_NAME_INVALID,
+    OPERATION_DESCRIPTION_INVALID,
+    OPERATION_OBJECT_NOT_FOUND,
+    OPERATION_TYPE_UNSUPPORTED,
+    OPERATION_ATTRIBUTE_INVALID,
+    OPERATION_ATTRIBUTE_DUPLICATE,
+    OPERATION_ATTRIBUTE_NOT_FOUND,
+    OPERATION_PRECONDITION_INVALID,
+    OPERATION_PRECONDITION_NOT_EXECUTABLE,
+    OPERATION_PRECONDITION_UNKNOWN,
+    OPERATION_REVIEW_ROLE_INVALID,
+    OPERATION_EXISTS,
+    OPERATION_NOT_FOUND,
     AGGREGATE_FUNCTION_UNSUPPORTED,
     AGGREGATE_NAME_INVALID,
     AGGREGATE_NAME_UNDERSCORE,

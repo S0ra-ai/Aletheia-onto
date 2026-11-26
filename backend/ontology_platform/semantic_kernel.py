@@ -458,6 +458,14 @@ def available_rule_names(platform_db: PlatformDb, ontology_id: int, object_code:
             ).fetchall()
         }
         names.update(
+            row["code"]
+            for row in platform.execute(
+                "select a.code from business_attribute a join business_object o on o.id = a.object_id "
+                "where o.ontology_id = ? and o.code = ?",
+                (ontology_id, object_code),
+            ).fetchall()
+        )
+        names.update(
             row["target_table"]
             for row in platform.execute(
                 "select target_table from source_foreign_key where source_table_id = ?",
@@ -652,6 +660,19 @@ def build_runtime(
     value_mappings = load_value_mappings_in_connection(platform, ontology_id)
     if value_mappings:
         context = apply_value_mappings(context, source_table["table_name"], value_mappings)
+
+    # An authored attribute code can differ from its source column. Project aliases
+    # after units and value mappings, so a business name reads the same governed value
+    # as the source name, before derived attributes and rules consume it.
+    for attribute in platform.execute(
+        "select a.code, sc.column_name from business_attribute a "
+        "join source_column sc on sc.id = a.source_column_id "
+        "where a.object_id = ? and a.derived_expression = ''",
+        (business_object["id"],),
+    ).fetchall():
+        column, code = attribute["column_name"], attribute["code"]
+        if code not in context and column in context:
+            context[code] = context[column]
 
     # Derived attributes (generality #7). Last, so they can read stored columns,
     # related rows, aggregates and united values. Only computed ones enter the

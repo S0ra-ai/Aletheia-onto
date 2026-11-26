@@ -19,15 +19,16 @@ import hmac
 import json
 import logging
 import os
+import re
 import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from .context import PlatformDb
-from .database import connect
+from .database import connect, last_insert_id
 from .pagination import resolve_page
-from .schema import ColumnAddition, SchemaBundle
+from .schema import ColumnAddition, SchemaBundle, table_exists
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +36,8 @@ PBKDF2_ITERATIONS = 240_000
 PBKDF2_ALGORITHM = "sha256"
 TOKEN_BYTES = 32
 DEFAULT_SESSION_TTL_HOURS = 12
+API_KEY_PREFIX = "alh_"
+MAX_API_KEY_DAYS = 3650
 
 
 # -- Capabilities --
@@ -60,6 +63,75 @@ ROLE_CAPABILITIES: dict[str, frozenset[str]] = {
 }
 
 DEFAULT_ROLE = "analyst"
+
+
+def validate_role_capabilities(capabilities: Any) -> frozenset[str]:
+    """The known capabilities in one role's request, or a refusal.
+
+    A role with no capability authenticates and then cannot even call `/auth/me`; refusing
+    it at creation is clearer than handing somebody a key that opens no door.
+    """
+    values = frozenset(str(item).strip() for item in capabilities)
+    unknown = values - set(ALL_CAPABILITIES)
+    if unknown:
+        raise ValueError(f"角色权限包含未知能力: {'、'.join(sorted(unknown))}")
+    if not values:
+        raise ValueError("角色至少需要一个权限能力。")
+    return values
+
+
+def role_capabilities_in_connection(conn: Any, role_code: str) -> frozenset[str]:
+    """The effective capabilities for a role, read from the live role table.
+
+    Built-in roles fall back to their compiled presets when an older database has no
+    capability rows, and a custom role with no rows keeps the platform's historical
+    read-only treatment. That makes the migration additive: no existing account loses
+    access on the first boot after the table is introduced.
+    """
+    if table_exists(conn, "permission_role_capability"):
+        rows = conn.execute(
+            """
+            select c.capability
+            from permission_role_capability c
+            join permission_role r on r.id = c.role_id
+            where r.code = ?
+            order by c.capability
+            """,
+            (role_code,),
+        ).fetchall()
+        granted = frozenset(str(row["capability"]) for row in rows)
+        if granted:
+            return granted & frozenset(ALL_CAPABILITIES)
+    return ROLE_CAPABILITIES.get(role_code, frozenset({CAP_READ}))
+
+
+def role_exists_in_connection(conn: Any, role_code: str) -> bool:
+    """Whether a role can be assigned to a person or service credential."""
+    if role_code in ROLE_CAPABILITIES:
+        return True
+    if not table_exists(conn, "permission_role"):
+        return False
+    row = conn.execute("select id from permission_role where code = ?", (role_code,)).fetchone()
+    return row is not None
+
+
+def role_capability_map(platform_db: PlatformDb) -> dict[str, frozenset[str]]:
+    """Every assignable role and its effective capabilities.
+
+    The permission table is the source for the role names, while the compiled presets keep
+    working on a database whose feature bundle has not been migrated yet. Built-ins are
+    unioned in because `ontology_engineer` predates the object-policy seed.
+    """
+    with connect(platform_db) as conn:
+        return {code: role_capabilities_in_connection(conn, code) for code in assignable_role_codes_in_connection(conn)}
+
+
+def assignable_role_codes_in_connection(conn: Any) -> list[str]:
+    """Every role code a user or service credential can hold."""
+    codes = set(ROLE_CAPABILITIES)
+    if table_exists(conn, "permission_role"):
+        codes.update(str(row["code"]) for row in conn.execute("select code from permission_role").fetchall())
+    return sorted(codes)
 
 
 SCHEMA_SQL: tuple[dict[str, str], ...] = (
@@ -142,6 +214,47 @@ SCHEMA_SQL: tuple[dict[str, str], ...] = (
             revoked tinyint not null default 0
         )""",
     },
+    {
+        "sqlite": """
+        create table if not exists platform_api_key (
+            id integer primary key autoincrement,
+            name text not null unique,
+            key_hash text not null unique,
+            key_prefix text not null,
+            role_code text not null,
+            created_by text not null default '',
+            created_at text not null default current_timestamp,
+            expires_at text not null,
+            last_used_at text,
+            revoked integer not null default 0
+        )""",
+        "postgresql": """
+        create table if not exists platform_api_key (
+            id serial primary key,
+            name text not null unique,
+            key_hash text not null unique,
+            key_prefix text not null,
+            role_code text not null,
+            created_by text not null default '',
+            created_at timestamp not null default current_timestamp,
+            expires_at timestamp not null,
+            last_used_at timestamp,
+            revoked boolean not null default false
+        )""",
+        "mysql": """
+        create table if not exists platform_api_key (
+            id integer primary key auto_increment,
+            name varchar(100) not null unique,
+            key_hash varchar(191) not null unique,
+            key_prefix varchar(32) not null,
+            role_code varchar(100) not null,
+            created_by varchar(255) not null default (''),
+            created_at datetime not null default current_timestamp,
+            expires_at datetime not null,
+            last_used_at datetime,
+            revoked tinyint not null default 0
+        )""",
+    },
 )
 
 
@@ -153,9 +266,13 @@ class Principal:
     username: str
     display_name: str
     role_code: str
+    credential_type: str = "session"
+    granted_capabilities: frozenset[str] | None = None
 
     @property
     def capabilities(self) -> frozenset[str]:
+        if self.granted_capabilities is not None:
+            return self.granted_capabilities
         return ROLE_CAPABILITIES.get(self.role_code, frozenset({CAP_READ}))
 
     def can(self, capability: str) -> bool:
@@ -173,6 +290,7 @@ class Principal:
             "displayName": self.display_name or self.username,
             "roleCode": self.role_code,
             "capabilities": sorted(self.capabilities),
+            "credentialType": self.credential_type,
         }
 
 
@@ -184,13 +302,21 @@ class AuthorizationError(Exception):
     """Authenticated, but the role lacks the required capability."""
 
 
+class ApiKeyError(ValueError):
+    """An API-key administration request that cannot be fulfilled."""
+
+    def __init__(self, message: str, *, status: int = 400) -> None:
+        super().__init__(message)
+        self.status = status
+
+
 # Tables this module owns. Declared as a bundle rather than applied by a hand-written
 # dispatch loop: the loop was duplicated in six modules and had to reach into
 # `database` for private helpers, which is technical debt items 3 and 5.
 SCHEMA = SchemaBundle(
     name="auth",
     tables=SCHEMA_SQL,
-    table_names=["platform_user", "user_session"],
+    table_names=["platform_user", "user_session", "platform_api_key"],
     # Added after `platform_user` shipped, so `create table if not exists` would not reach
     # an existing deployment. The default is `local` because that is what every account
     # predating SSO is; migration 0001 then reclassifies the ones SSO created.
@@ -307,10 +433,11 @@ def create_user(
     normalized = (username or "").strip().lower()
     if not normalized:
         raise ValueError("用户名不能为空")
-    if role_code not in ROLE_CAPABILITIES:
-        raise ValueError(f"不支持的角色: {role_code}。可用角色: {', '.join(sorted(ROLE_CAPABILITIES))}")
     password_hash, salt, iterations = hash_password(password)
     with connect(platform_db) as conn:
+        if not role_exists_in_connection(conn, role_code):
+            available = assignable_role_codes_in_connection(conn)
+            raise ValueError(f"不支持的角色: {role_code}。可用角色: {', '.join(available)}")
         existing = conn.execute("select id from platform_user where username = ?", (normalized,)).fetchone()
         if existing is not None:
             raise ValueError(f"用户已存在: {normalized}")
@@ -335,7 +462,7 @@ def create_user(
             "select id, username, display_name, role_code, status, created_at from platform_user where username = ?",
             (normalized,),
         ).fetchone()
-        return _user_dict(row)
+        return _user_dict(row, role_capabilities_in_connection(conn, role_code))
 
 
 def count_users(platform_db: PlatformDb) -> int:
@@ -355,13 +482,15 @@ def list_users(platform_db: PlatformDb, *, limit: int | None = None, offset: int
             f" from platform_user order by id {paging}",
             page_params,
         ).fetchall()
-        return [_user_dict(row) for row in rows]
+        return [_user_dict(row, role_capabilities_in_connection(conn, row["role_code"])) for row in rows]
 
 
 def set_user_status(platform_db: PlatformDb, username: str, status: str, actor: str = "system") -> dict[str, Any]:
     if status not in {"active", "disabled"}:
         raise ValueError("用户状态只能是 active 或 disabled")
     normalized = (username or "").strip().lower()
+    if status == "disabled" and normalized == (actor or "").strip().lower():
+        raise ValueError("不能禁用当前登录账号。")
     with connect(platform_db) as conn:
         row = conn.execute("select id from platform_user where username = ?", (normalized,)).fetchone()
         if row is None:
@@ -380,7 +509,115 @@ def set_user_status(platform_db: PlatformDb, username: str, status: str, actor: 
             "select id, username, display_name, role_code, status, created_at from platform_user where id = ?",
             (int(row["id"]),),
         ).fetchone()
-        return _user_dict(updated)
+        return _user_dict(updated, role_capabilities_in_connection(conn, updated["role_code"]))
+
+
+def change_user_role(
+    platform_db: PlatformDb,
+    username: str,
+    role_code: str,
+    actor: str = "system",
+) -> dict[str, Any]:
+    """Assign a different role without invalidating the person's existing session.
+
+    Authorization is reconstructed from the role table on every request, so the next API
+    call already uses the new grants. The guard protects the last capability an administrator
+    can remove from themselves; the API-key reset path is already session-only, while this
+    endpoint remains available to a capable service credential like user creation is.
+    """
+    normalized = (username or "").strip().lower()
+    if not normalized:
+        raise ValueError("用户名不能为空")
+    with connect(platform_db) as conn:
+        if not role_exists_in_connection(conn, role_code):
+            available = assignable_role_codes_in_connection(conn)
+            raise ValueError(f"不支持的角色: {role_code}。可用角色: {', '.join(available)}")
+        row = conn.execute(
+            "select id, username, display_name, role_code, status, created_at, last_login_at"
+            " from platform_user where username = ?",
+            (normalized,),
+        ).fetchone()
+        if row is None:
+            raise ValueError(f"用户不存在: {normalized}")
+        old_role = str(row["role_code"])
+        if old_role == role_code:
+            return _user_dict(row, role_capabilities_in_connection(conn, role_code))
+        old_capabilities = role_capabilities_in_connection(conn, old_role)
+        new_capabilities = role_capabilities_in_connection(conn, role_code)
+        if (
+            normalized == (actor or "").strip().lower()
+            and CAP_ADMIN in old_capabilities
+            and CAP_ADMIN not in new_capabilities
+        ):
+            raise ValueError("不能移除当前登录账号的平台管理能力。")
+        conn.execute(
+            "update platform_user set role_code = ?, updated_at = ? where id = ?",
+            (role_code, format_moment(utc_now()), int(row["id"])),
+        )
+        conn.execute(
+            "insert into audit_log (actor, action, target_type, target_id, detail) values (?, ?, ?, ?, ?)",
+            (
+                actor,
+                "change_user_role",
+                "platform_user",
+                normalized,
+                json.dumps(
+                    {"before": old_role, "after": role_code},
+                    ensure_ascii=False,
+                ),
+            ),
+        )
+        updated = conn.execute(
+            "select id, username, display_name, role_code, status, created_at, last_login_at"
+            " from platform_user where id = ?",
+            (int(row["id"]),),
+        ).fetchone()
+        return _user_dict(updated, new_capabilities)
+
+
+def delete_user(platform_db: PlatformDb, username: str, actor: str = "system") -> dict[str, Any]:
+    """Delete an account and every session it still holds.
+
+    Audit rows and business history store the username as evidence, not a foreign key, so
+    they survive. The current account cannot delete itself for the same reason it cannot
+    disable itself: a destructive request that succeeds once must not remove its own way back.
+    """
+    normalized = (username or "").strip().lower()
+    if not normalized:
+        raise ValueError("用户名不能为空")
+    if normalized == (actor or "").strip().lower():
+        raise ValueError("不能删除当前登录账号。")
+    with connect(platform_db) as conn:
+        row = conn.execute(
+            "select id, username, display_name, role_code, status from platform_user where username = ?",
+            (normalized,),
+        ).fetchone()
+        if row is None:
+            raise ValueError(f"用户不存在: {normalized}")
+        conn.execute(
+            "insert into audit_log (actor, action, target_type, target_id, detail) values (?, ?, ?, ?, ?)",
+            (
+                actor,
+                "delete_user",
+                "platform_user",
+                normalized,
+                json.dumps(
+                    {
+                        "roleCode": row["role_code"],
+                        "status": row["status"],
+                        "displayName": row["display_name"],
+                    },
+                    ensure_ascii=False,
+                ),
+            ),
+        )
+        removed = conn.execute("delete from user_session where user_id = ?", (int(row["id"]),))
+        conn.execute("delete from platform_user where id = ?", (int(row["id"]),))
+        return {
+            "deleted": True,
+            "username": normalized,
+            "revokedSessions": int(removed.rowcount or 0),
+        }
 
 
 def change_password(platform_db: PlatformDb, username: str, current_password: str, new_password: str) -> dict[str, Any]:
@@ -417,12 +654,12 @@ def reset_password(
     new_password: str,
     actor: str = "cli",
 ) -> dict[str, Any]:
-    """Set a user's password without knowing the old one. Operator recovery.
+    """Set a user's password without knowing the old one. Administrator recovery.
 
-    Deliberately not reachable over HTTP. The authorization for this is access to the
-    platform database, which is the same boundary an operator already has; exposing it as an
-    endpoint would let any account holding `platform:admin` take over another administrator's
-    account, which is a privilege the role does not otherwise carry.
+    The HTTP route is administrative and refuses service credentials: resetting a person's
+    sign-in secret is a session-holder's action, not something a machine credential should be
+    able to do on another account's behalf. The operator CLI can still call this directly with
+    database access.
 
     It exists because the first-run path can otherwise be a dead end: with no
     `ONTOLOGY_ADMIN_PASSWORD`, `aletheia init` generates one and prints it once, and a
@@ -518,6 +755,7 @@ def login(
             username=row["username"],
             display_name=row["display_name"],
             role_code=row["role_code"],
+            granted_capabilities=role_capabilities_in_connection(conn, row["role_code"]),
         )
     return {
         "token": token,
@@ -536,6 +774,8 @@ def logout(platform_db: PlatformDb, token: str) -> dict[str, Any]:
 def resolve_principal(platform_db: PlatformDb, token: str) -> Principal:
     if not token:
         raise AuthenticationError("缺少访问令牌")
+    if token.startswith(API_KEY_PREFIX):
+        return _resolve_api_key(platform_db, token)
     with connect(platform_db) as conn:
         row = conn.execute(
             """
@@ -565,6 +805,148 @@ def resolve_principal(platform_db: PlatformDb, token: str) -> Principal:
             username=row["username"],
             display_name=row["display_name"],
             role_code=row["role_code"],
+            granted_capabilities=role_capabilities_in_connection(conn, row["role_code"]),
+        )
+
+
+def _api_key_status(row: Any, now: datetime | None = None) -> str:
+    if int(row["revoked"] or 0):
+        return "revoked"
+    expires_at = _parse(row["expires_at"])
+    if expires_at is not None and expires_at < (now or utc_now()):
+        return "expired"
+    return "active"
+
+
+def _api_key_dict(row: Any, capabilities: frozenset[str]) -> dict[str, Any]:
+    status = _api_key_status(row)
+    return {
+        "id": int(row["id"]),
+        "name": row["name"],
+        "keyPrefix": row["key_prefix"],
+        "roleCode": row["role_code"],
+        "capabilities": sorted(capabilities),
+        "status": status,
+        "createdBy": row["created_by"],
+        "createdAt": str(row["created_at"]),
+        "expiresAt": str(row["expires_at"]),
+        "lastUsedAt": str(row["last_used_at"]) if row["last_used_at"] is not None else None,
+        "revoked": bool(int(row["revoked"] or 0)),
+    }
+
+
+def create_api_key(
+    platform_db: PlatformDb,
+    name: str,
+    role_code: str,
+    *,
+    expires_days: int = 365,
+    actor: str = "system",
+) -> dict[str, Any]:
+    """Issue a service credential, returning its secret exactly once."""
+    normalized = (name or "").strip()
+    if not 1 <= len(normalized) <= 100 or re.search(r"[\x00-\x1f\x7f-\x9f]", name or ""):
+        raise ApiKeyError("API Key 名称须为 1 至 100 个字符，且不能包含控制字符。")
+    if type(expires_days) is not int or not 1 <= expires_days <= MAX_API_KEY_DAYS:
+        raise ApiKeyError(f"API Key 有效期须为 1 至 {MAX_API_KEY_DAYS} 天。")
+
+    secret = f"{API_KEY_PREFIX}{secrets.token_urlsafe(TOKEN_BYTES)}"
+    now = utc_now()
+    expires_at = now + timedelta(days=expires_days)
+    with connect(platform_db) as conn:
+        if not role_exists_in_connection(conn, role_code):
+            raise ApiKeyError(f"API Key 角色不受支持: {role_code}")
+        capabilities = role_capabilities_in_connection(conn, role_code)
+        existing = conn.execute("select id from platform_api_key where name = ?", (normalized,)).fetchone()
+        if existing is not None:
+            raise ApiKeyError(f"API Key 名称已存在: {normalized}", status=409)
+        conn.execute(
+            """
+            insert into platform_api_key (
+                name, key_hash, key_prefix, role_code, created_by, expires_at
+            ) values (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                normalized,
+                hash_token(secret),
+                secret[:12],
+                role_code,
+                actor,
+                format_moment(expires_at),
+            ),
+        )
+        key_id = last_insert_id(conn)
+        row = conn.execute("select * from platform_api_key where id = ?", (key_id,)).fetchone()
+        conn.execute(
+            "insert into audit_log (actor, action, target_type, target_id, detail) values (?, ?, ?, ?, ?)",
+            (
+                actor,
+                "create_api_key",
+                "platform_api_key",
+                str(key_id),
+                json.dumps(
+                    {
+                        "name": normalized,
+                        "roleCode": role_code,
+                        "expiresAt": format_moment(expires_at),
+                    },
+                    ensure_ascii=False,
+                ),
+            ),
+        )
+        return {"key": secret, **_api_key_dict(row, capabilities)}
+
+
+def list_api_keys(platform_db: PlatformDb) -> list[dict[str, Any]]:
+    with connect(platform_db) as conn:
+        rows = conn.execute("select * from platform_api_key order by id desc").fetchall()
+        return [_api_key_dict(row, role_capabilities_in_connection(conn, row["role_code"])) for row in rows]
+
+
+def revoke_api_key(platform_db: PlatformDb, key_id: int, actor: str) -> dict[str, Any]:
+    with connect(platform_db) as conn:
+        row = conn.execute("select * from platform_api_key where id = ?", (key_id,)).fetchone()
+        if row is None:
+            raise ApiKeyError(f"API Key 不存在: {key_id}", status=404)
+        if not int(row["revoked"] or 0):
+            conn.execute("update platform_api_key set revoked = 1 where id = ?", (key_id,))
+            conn.execute(
+                "insert into audit_log (actor, action, target_type, target_id, detail) values (?, ?, ?, ?, ?)",
+                (
+                    actor,
+                    "revoke_api_key",
+                    "platform_api_key",
+                    str(key_id),
+                    json.dumps({"name": row["name"]}, ensure_ascii=False),
+                ),
+            )
+        row = conn.execute("select * from platform_api_key where id = ?", (key_id,)).fetchone()
+        return _api_key_dict(row, role_capabilities_in_connection(conn, row["role_code"]))
+
+
+def _resolve_api_key(platform_db: PlatformDb, token: str) -> Principal:
+    with connect(platform_db) as conn:
+        row = conn.execute("select * from platform_api_key where key_hash = ?", (hash_token(token),)).fetchone()
+        if row is None:
+            raise AuthenticationError("访问令牌无效")
+        status = _api_key_status(row)
+        if status == "revoked":
+            raise AuthenticationError("访问令牌已失效，请重新登录")
+        if status == "expired":
+            raise AuthenticationError("访问令牌已过期，请重新登录")
+        if not role_exists_in_connection(conn, row["role_code"]):
+            raise AuthenticationError(f"API Key 角色不受支持: {row['role_code']}")
+        conn.execute(
+            "update platform_api_key set last_used_at = ? where id = ?",
+            (format_moment(utc_now()), int(row["id"])),
+        )
+        return Principal(
+            user_id=0,
+            username=f"api-key:{row['name']}",
+            display_name=f"API Key: {row['name']}",
+            role_code=row["role_code"],
+            credential_type="api_key",
+            granted_capabilities=role_capabilities_in_connection(conn, row["role_code"]),
         )
 
 
@@ -606,14 +988,14 @@ def ensure_bootstrap_admin(platform_db: PlatformDb) -> Optional[dict[str, Any]]:
     return {**created, "generatedPassword": password if generated else None}
 
 
-def _user_dict(row: Any) -> dict[str, Any]:
+def _user_dict(row: Any, capabilities: frozenset[str]) -> dict[str, Any]:
     keys = row.keys() if hasattr(row, "keys") else []
     return {
         "id": row["id"],
         "username": row["username"],
         "displayName": row["display_name"],
         "roleCode": row["role_code"],
-        "capabilities": sorted(ROLE_CAPABILITIES.get(row["role_code"], frozenset({CAP_READ}))),
+        "capabilities": sorted(capabilities),
         "status": row["status"],
         "createdAt": row["created_at"] if "created_at" in keys else None,
         "lastLoginAt": row["last_login_at"] if "last_login_at" in keys else None,

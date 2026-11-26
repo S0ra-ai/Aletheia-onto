@@ -4,7 +4,8 @@ import { Alert, Avatar, Button, Card, Input, Select, Space, Spin, Tag, Typograph
 import { SendOutlined, UserOutlined, ClearOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { agentApi, conversationApi, knowledgeBaseApi, requestErrorMessage } from '../../api';
 import MarkdownMessage from '../../components/MarkdownMessage';
-import { useT } from '../../i18n/locale';
+import { NL_INTENT } from '../../i18n/labels';
+import { useLabel, useT } from '../../i18n/locale';
 import type { AgentRole, AgentChatResult, KnowledgeBase } from '../../types';
 
 const { Paragraph, Text, Title } = Typography;
@@ -82,6 +83,7 @@ const welcomeMessage = (t: Translate, roleName: string, roleDescription: string,
   (hasTarget ? t('chat.welcomeReady') : t('chat.welcomeSelectFirst'));
 
 const OntologyChat: React.FC = () => {
+  const label = useLabel();
   const t = useT();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [question, setQuestion] = useState('');
@@ -416,7 +418,7 @@ const OntologyChat: React.FC = () => {
                     {item.result && (
                       <div style={{ marginTop: 8 }}>
                         <Space wrap size={[6, 6]}>
-                          <Tag color="blue">{item.result.intent}</Tag>
+                          <Tag color="blue">{label(NL_INTENT, item.result.intent)}</Tag>
                           {item.result.resolved.dataSourceId && <Tag>{t('chat.dataSourceTag', { id: item.result.resolved.dataSourceId })}</Tag>}
                           {item.result.resolved.objectCode && <Tag>{item.result.resolved.objectCode}</Tag>}
                           {item.result.model?.usedForUnderstanding && <Tag color="green">{t('chat.modelUnderstanding')}</Tag>}

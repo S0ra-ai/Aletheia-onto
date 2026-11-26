@@ -110,6 +110,7 @@ ROUTES = (
     "/admin/model",
     "/admin/graph",
     "/admin/chat",
+    "/admin/analytics",
     "/admin/objects",
     "/admin/tenancy",
 )
@@ -119,9 +120,14 @@ ROUTES = (
 # release gate, the attribute table, the coverage panel and the review queue live -- outside
 # the sweep entirely.
 ID_ROUTES = (
+    "/admin/ontology/{ontology}?tab=modelGraph",
+    "/admin/ontology/{ontology}/objects/{object}",
     "/admin/ontology/{ontology}?tab=objects",
     "/admin/ontology/{ontology}?tab=attributes",
     "/admin/ontology/{ontology}?tab=relations",
+    "/admin/ontology/{ontology}?tab=operationTypes",
+    "/admin/ontology/{ontology}?tab=constraints",
+    "/admin/ontology/{ontology}?tab=axioms",
     "/admin/ontology/{ontology}?tab=mappings",
     "/admin/ontology/{ontology}?tab=rules",
     "/admin/ontology/{ontology}?tab=release",
@@ -228,8 +234,11 @@ KNOWN_SPARSE = (
     ("/admin/mapping", "审核人"),  # every mapping in the seed is pending; nobody has reviewed one
     ("/admin/governance?tab=decisions", "操作码"),  # the seed's decision is an assessment, not an operation
     ("/admin/feedback", "纠正"),  # seeded feedback carries a rating and no correction
+    ("/admin/feedback", "关联决策"),  # the seeded feedback is not attached to a decision
+    ("/admin/permission?tab=policies", "描述"),  # seeded policies declare no description
+    ("/admin/ontology/{id}?tab=operationTypes", "复核"),  # the seeded operation needs no human review
     ("/admin/tenancy", "剩余"),  # limits are undeclared, so there is no remaining to report
-    ("/admin/semantic?tab=consistency&object=contract&ontology=1&instance=1", "失败规则"),  # nothing failed
+    ("/admin/semantic?tab=consistency&object=contract&ontology={id}&instance={id}", "失败规则"),  # nothing failed
     # -- The object browser, after it stopped drawing other tables' columns --
     #
     # This list used to carry thirteen columns for `/admin/objects` and twelve for the instance
@@ -241,7 +250,7 @@ KNOWN_SPARSE = (
     # One remains, and it is genuinely sparse: a derived attribute with no declared unit renders
     # an empty unit cell. It is data, not a broken lookup, and it is stated rather than inferred
     # because the script cannot tell the two apart.
-    ("/admin/objects?ontology=1&object=contract&instance=1", "单位"),
+    ("/admin/objects?ontology={id}&object={object}&instance={id}", "单位"),
 )
 
 # Routes that render no table in the seeded instance, and why. Every other route must render
@@ -270,7 +279,9 @@ NO_TABLE_ROUTES = {
     "/admin/login": "登录页是表单，没有表格",
     "/admin/permission?tab=sso": "SSO 是配置表单，没有表格",
     "/admin/graph": "本体图是画布，没有表格",
+    "/admin/objects": "对象浏览器需要具体对象与实例；裸路由只显示选择器",
     "/admin/chat": "对话界面没有表格",
+    "/admin/analytics": "问数页先展示问题与计划，只有提交问题后才出现结果表",
     "/admin/demo": "演示中心是引导与步骤表单，没有表格",
     "/admin/model": "模型配置是表单，没有表格",
 }
@@ -280,7 +291,13 @@ def _normalise_route(route: str) -> str:
     """Ids to `{id}`, so an allowance survives whichever ontology the instance happens to
     have. A route with a hardcoded id in it would stop matching the day the first ontology
     is not number one -- and then the job fails for a reason that is not a defect."""
-    return re.sub(r"/\d+(?=/|\?|$)", "/{id}", route)
+    normalised = re.sub(r"/\d+(?=/|\?|$)", "/{id}", route)
+    normalised = re.sub(r"([?&](?:ontology|instance|baseOntologyId)=)\d+", r"\1{id}", normalised)
+    # The object code is data too. The sweep discovers `equipment` on one deployment and
+    # `contract` on another, and an allowance written with either would go stale on the next
+    # dataset -- which reads as a new defect rather than a fixed one.
+    normalised = re.sub(r"([?&]object=)[^&]+", r"\1{object}", normalised)
+    return normalised
 
 
 def _id_routes(base_url: str, token: str) -> tuple[list[str], list[str]]:
@@ -306,22 +323,36 @@ def _id_routes(base_url: str, token: str) -> tuple[list[str], list[str]]:
                 return str(candidate[0].get(field, ""))
         return ""
 
-    ontology = first("/ontologies", "ontologies")
+    ranked = ontologies_by_size(base_url, token)
+    ontology = ranked[0]["id"] if ranked else ""
     source = first("/data-sources", "dataSources")
     # The object and the instance come from the ontology the sweep is already pointed at, so
     # the semantic routes answer for a real row: the explanation of an instance that does not
     # exist renders the same table with nothing in it, which is the state this check cannot
     # tell from a defect.
-    object_code = first(f"/ontologies/{ontology}", "objects", field="code") if ontology else ""
-    instance = (
-        first(
-            f"/semantic/objects/{object_code}/instances?ontologyId={ontology}",
-            "items",
-            field="instanceId",
+    object_code = ""
+    instance = ""
+    # A model with objects is not necessarily a model whose source this deployment can read:
+    # an unreadable MySQL source makes the instance list fail. Walk the models by size until
+    # one yields both an object and an instance, then use that model for every detail route.
+    for candidate in ranked:
+        candidate_id = str(candidate.get("id", ""))
+        candidate_object = first(f"/ontologies/{candidate_id}", "objects", field="code") if candidate_id else ""
+        candidate_instance = (
+            first(
+                f"/semantic/objects/{candidate_object}/instances?ontologyId={candidate_id}",
+                "items",
+                field="instanceId",
+            )
+            if candidate_object
+            else ""
         )
-        if object_code
-        else ""
-    )
+        if candidate_object and candidate_instance:
+            ontology, object_code, instance = candidate_id, candidate_object, candidate_instance
+            break
+    else:
+        if ontology:
+            object_code = first(f"/ontologies/{ontology}", "objects", field="code")
     filled = []
     unfilled = []
     for template in ID_ROUTES:
@@ -332,6 +363,30 @@ def _id_routes(base_url: str, token: str) -> tuple[list[str], list[str]]:
             continue
         filled.append(template.format(**values))
     return filled, unfilled
+
+
+def ontologies_by_size(base_url: str, token: str) -> list[dict[str, object]]:
+    """Ontologies sorted by object count, largest first.
+
+    The order is the starting point for detail-route discovery, not a claim about which model
+    is "best": the caller then checks that the source behind it is readable.
+    """
+    import urllib.request
+
+    request = urllib.request.Request(f"{base_url}/ontologies", headers={"Authorization": f"Bearer {token}"})
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except Exception:
+        return []
+    candidates = payload.get("items") or payload.get("ontologies") or []
+    if not isinstance(candidates, list):
+        return []
+    return sorted(
+        (dict(item) for item in candidates if isinstance(item, dict)),
+        key=lambda item: int(item.get("objectCount") or 0),
+        reverse=True,
+    )
 
 
 def dump_dom(browser: str, url: str) -> str:
